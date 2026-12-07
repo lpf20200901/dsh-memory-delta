@@ -3,7 +3,7 @@
   "project": "dsh-memory-delta",
   "root": "D:\\idea2023\\ai\\dsh-memory-delta",
   "current": "v1.3.5",
-  "stage": "build",
+  "stage": "release",
   "stages": ["propose", "design", "build", "verify", "release", "retro"],
   "gates": {
     "propose": {
@@ -15,11 +15,12 @@
       "missing": []
     },
     "build": {
-      "passed": false,
-      "missing": [
-        "客户端面板真机验证（重启后勾选/全不选/归档选中）",
-        "建议区在真实库上的空态与有数据态都看一眼"
-      ]
+      "passed": true,
+      "missing": []
+    },
+    "verify": {
+      "passed": true,
+      "missing": []
     }
   },
   "history": [
@@ -30,8 +31,8 @@
     },
     {
       "version": "v1.3.5",
-      "stage": "build",
-      "note": "建议归档：面板顶部可勾选清单，默认只勾高置信，走既有 batch 归档路由；建议自带归档分类（已蒸馏/已废弃/暂时不用），一次下拉可改本次全部；1326 断言全绿（2026-12-07）"
+      "stage": "release",
+      "note": "建议归档：面板顶部可勾选清单，默认只勾高置信；建议自带分类（已蒸馏/已废弃/暂时不用），一次下拉改全部；「重新扫描」手动重算；走既有 batch 归档路由。1328 断言全绿，真机验证通过（用户 2026-12-07 确认，演示条目已删）"
     }
   ],
   "updatedAt": "2026-12-07"
