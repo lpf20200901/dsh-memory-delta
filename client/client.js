@@ -2064,6 +2064,20 @@ window.__ModuleLoader__.load({
                   {
                     type: 'button',
                     className: 'dsh-memory-delta-mini',
+                    disabled: busy,
+                    title: '重新读一遍记忆库并重算建议（等价于头部「刷新」，只读本机文件、不联网）',
+                    onClick: (ev) => {
+                      stop(ev);
+                      load(workspace);
+                    },
+                  },
+                  busy ? '扫描中…' : '重新扫描',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-memory-delta-mini',
                     disabled: pickedIds.length === 0 || pendingId === '__batch__',
                     onClick: (ev) => {
                       stop(ev);

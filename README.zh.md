@@ -249,7 +249,7 @@ mem journal add "流水一行"
 ## 开发
 
 ```bash
-npm test        # 1326 个断言，零依赖
+npm test        # 1328 个断言，零依赖
 ```
 
 | 套件 | 断言 | 覆盖 |
@@ -263,7 +263,7 @@ npm test        # 1326 个断言，零依赖
 | `test/peer-range-tests.mjs` | 28 | **peer 契约：声明的宿主范围必须覆盖我们声称支持的每个内核** —— 写成「每条支持线一个带预发布子句的 caret」（`^0.1.x` 的 caret **跨不过 minor**，且预发布的 tuple 规则会让"一条大范围"在不开 `includePrerelease` 的检查器上全判 false）；另含 vendor 配对、版本边界，以及两条**纠正过的因果**对照（真预检两代内核都开 `includePrerelease`，所以旧范围其实能过 —— "官方版被 peer 静默禁用"是当时的误判）。没装 semver 时那 23 条语义断言打印 SKIP；`DSH_REQUIRE_SEMVER=1` 时 SKIP 变失败（发版自检用） |
 | `test/hook-tests.mjs` | 66 | 插件接线（假 agent / decision）：差分注入、状态侧车落盘时机、蒸馏提醒、到期提醒 |
 | `test/plugin-tests.mjs` | 327 | 插件集成（桩 DSH 模块，真 apply + 两个工具 + 三条面板路由 + promote/rename/topic/batch 真的写库 + 400/500 错误码分类 + 白名单/来源校验 + 工具输出契约与 render 文本） |
-| `test/client-tests.mjs` | 367 | 侧边栏面板 bundle（假 React + 假 `fetch`：分组/折叠、四个维度覆盖三个阶段、归类、批量勾选、点条目调 openFile、检索时序与截断提示、提升/整理文件名、失败态；含"没装 better-sidebar 时 apply 必须安全跳过"的回归，以及**敌意门面/卸载时机**那组：读不到 `inject` 也不能抛、fiber 释放后 timer 不许把异常扔进宿主、有界轮询 40 次封顶） |
+| `test/client-tests.mjs` | 369 | 侧边栏面板 bundle（假 React + 假 `fetch`：分组/折叠、四个维度覆盖三个阶段、归类、批量勾选、点条目调 openFile、检索时序与截断提示、提升/整理文件名、失败态；含"没装 better-sidebar 时 apply 必须安全跳过"的回归，以及**敌意门面/卸载时机**那组：读不到 `inject` 也不能抛、fiber 释放后 timer 不许把异常扔进宿主、有界轮询 40 次封顶） |
 
 `test/plugin-tests.mjs` 用 `test/stubs/` 下的桩模块替换 4 个 `@deepseek-ai/*` 包，
 通过 `test/stub-loader.mjs` **真正 `apply()` 这个插件并驱动它**，所以即使没有 DSH 也能验证插件行为。

@@ -2361,6 +2361,15 @@ section('组件：建议归档区（勾选 / 默认高置信 / 分类下拉）')
   const batchCall = calls.find((c) => c.body && c.body.op === 'batch' && c.body.action === 'archive');
   check('批量归档带上用户选的分类', batchCall?.body?.category === '暂时不用', JSON.stringify(batchCall?.body));
   check('批量归档用的是勾选的那条', Array.isArray(batchCall?.body?.ids) && batchCall.body.ids.length === 1 && batchCall.body.ids[0] === 'demo-done', JSON.stringify(batchCall?.body?.ids));
+
+  // 手动触发：建议区自带「重新扫描」（等价头部刷新，只读本机文件）
+  const before = calls.length;
+  const rescan = findAllByClass(mounted.tree(), 'dsh-memory-delta-mini').filter((n) => n.type === 'button').find((n) => allText(n).includes('重新扫描'));
+  check('建议区有「重新扫描」按钮', Boolean(rescan));
+  rescan.props.onClick({ stopPropagation() {} });
+  await flush();
+  const rescanned = calls.slice(before).find((c) => c.url !== '/dsh-memory-delta/action');
+  check('点「重新扫描」会重新拉一次状态（重算建议）', Boolean(rescanned), JSON.stringify(calls.slice(before)));
   globalThis.fetch = originalFetch;
 }
 
