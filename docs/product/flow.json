@@ -1,0 +1,38 @@
+{
+  "schema": "product-flow/v0",
+  "project": "dsh-memory-delta",
+  "root": "D:\\idea2023\\ai\\dsh-memory-delta",
+  "current": "v1.3.5",
+  "stage": "build",
+  "stages": ["propose", "design", "build", "verify", "release", "retro"],
+  "gates": {
+    "propose": {
+      "passed": true,
+      "missing": []
+    },
+    "design": {
+      "passed": true,
+      "missing": []
+    },
+    "build": {
+      "passed": false,
+      "missing": [
+        "客户端面板真机验证（重启后勾选/全不选/归档选中）",
+        "建议区在真实库上的空态与有数据态都看一眼"
+      ]
+    }
+  },
+  "history": [
+    {
+      "version": "v1.3.4",
+      "stage": "released",
+      "note": "四渠道已发布（GitHub/Gitee/npm/市场待合并），无 01（流程之前），05-复盘.md 已补写"
+    },
+    {
+      "version": "v1.3.5",
+      "stage": "build",
+      "note": "建议归档：面板顶部可勾选清单，默认只勾高置信，走既有 batch 归档路由（2026-12-07）"
+    }
+  ],
+  "updatedAt": "2026-12-07"
+}

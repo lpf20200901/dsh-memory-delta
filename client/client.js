@@ -350,6 +350,38 @@ window.__ModuleLoader__.load({
 .dsh-memory-delta-over-fix { color: var(--dsw-alias-label-secondary, #6b6b6b); }
 .dsh-memory-delta-over-list { margin: 0; padding-left: 16px; color: var(--dsw-alias-label-secondary, #6b6b6b); }
 .dsh-memory-delta-search { display: flex; align-items: center; gap: 6px; }
+/* 建议归档：和超预算告警同一套视觉语言（描边 + 左侧 accent），但用中性色 ——
+   它不是"出事了"，而是"可以更省"；只有真超预算时才由上面的告警块负责吓人。 */
+.dsh-memory-delta-suggest {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 7px 9px;
+  border-radius: 6px;
+  border: 1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.45));
+  border-left-width: 3px;
+  background: transparent;
+  color: inherit;
+  line-height: 1.6;
+}
+.dsh-memory-delta-suggest-title { font-weight: 600; }
+.dsh-memory-delta-suggest-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.dsh-memory-delta-suggest-list { display: flex; flex-direction: column; gap: 2px; }
+.dsh-memory-delta-suggest-row {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  padding: 1px 0;
+  cursor: pointer;
+}
+.dsh-memory-delta-suggest-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dsh-memory-delta-suggest-why { flex: 0 0 auto; max-width: 46%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .dsh-memory-delta-search > input {
   flex: 1 1 auto;
   min-width: 0;
@@ -789,6 +821,15 @@ window.__ModuleLoader__.load({
             .then((data) => {
               setState(data);
               setError(null);
+              // 建议区的默认勾选 = 宿主判的"高置信"；每次拉状态都重置（列表本身会变）。
+              const sug = data && data.archiveSuggestions;
+              if (sug && Array.isArray(sug.suggestions)) {
+                const init = {};
+                for (const s of sug.suggestions) if (s.checked) init[s.id] = true;
+                setSuggestPicked(init);
+              } else {
+                setSuggestPicked(null);
+              }
               // 反推修正：宿主回的 workspace 才是权威（scope 里可能压根没有 cwd）。
               // 只在**真的变了**的时候才 set，否则每次挂载都会因为 workspace 变化多打一次请求。
               if (!ws && typeof data.workspace === 'string' && data.workspace) {
@@ -859,6 +900,13 @@ window.__ModuleLoader__.load({
        * 勾选 + 一条批量工具条能同时满足，而且只有一套心智模型。
        */
       const [selected, setSelected] = useState({});
+      /**
+       * 「建议归档」的勾选：`{ [id]: true }`，与上面的 `selected` **互不相干** ——
+       * 前者是"宿主判的、建议退场的"，后者是"你手动挑出来要批量做事的"。
+       * 两者共用一个 selected 会让"全选建议"顺手把常驻列表也勾上（危险且意外）。
+       * `null` = 还没动过（用宿主给的默认：高置信勾上、中置信不勾）。
+       */
+      const [suggestPicked, setSuggestPicked] = useState(null);
       /** 批量归类的行内输入（`{ value }`，null = 没打开）。 */
       const [batchTopic, setBatchTopic] = useState(null);
       /** 归档确认里选的分类（默认「已废弃」，可改成「暂时不用」或自己写）。 */
@@ -1938,6 +1986,123 @@ window.__ModuleLoader__.load({
           )
         : null;
 
+      /**
+       * 「建议归档」区 —— 超预算告警下面那条"下一步"。
+       *
+       * 三条纪律（用户 2026-12-07 拍板）：只列**确定性判据**算出来的；高置信默认勾、中置信不勾；
+       * 只给建议不替人执行 —— 勾完按一次按钮，走既有的 `op:'batch', action:'archive'`。
+       */
+      const suggestionData = state && state.archiveSuggestions ? state.archiveSuggestions : null;
+      const suggestList = suggestionData && Array.isArray(suggestionData.suggestions) ? suggestionData.suggestions : [];
+      const suggestBlock = suggestList.length
+        ? (() => {
+            const picks = suggestPicked || {};
+            const pickedIds = suggestList.filter((s) => picks[s.id]).map((s) => s.id);
+            const savedBytes = suggestList
+              .filter((s) => picks[s.id])
+              .reduce((n, s) => n + (Number(s.bytes) || 0), 0);
+            const afterBytes = Math.max(0, bytes - savedBytes);
+            return h(
+              'div',
+              { className: 'dsh-memory-delta-suggest' },
+              h(
+                'div',
+                { className: 'dsh-memory-delta-suggest-title' },
+                `建议归档 ${suggestList.length} 条（勾了 ${pickedIds.length} 条，预计省 ${savedBytes} 字节` +
+                  (budget > 0 ? `；注入将从 ${bytes} 降到约 ${afterBytes} / ${budget}` : '') +
+                  '）',
+              ),
+              h(
+                'div',
+                { className: 'dsh-memory-delta-dim' },
+                '判据都是确定性的：复核期已过、首行写着“已…”（事情已收尾）、像时点快照的数字。高置信的默认勾上 —— 你可以点掉不认同的，再按下面那个按钮一次归档。',
+              ),
+              h(
+                'div',
+                { className: 'dsh-memory-delta-suggest-tools' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-memory-delta-mini',
+                    onClick: (ev) => {
+                      stop(ev);
+                      const all = {};
+                      for (const s of suggestList) all[s.id] = true;
+                      setSuggestPicked(all);
+                    },
+                  },
+                  '全选',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-memory-delta-mini',
+                    onClick: (ev) => {
+                      stop(ev);
+                      setSuggestPicked({});
+                    },
+                  },
+                  '全不选',
+                ),
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-memory-delta-mini',
+                    disabled: pickedIds.length === 0 || pendingId === '__batch__',
+                    onClick: (ev) => {
+                      stop(ev);
+                      if (pickedIds.length) runBatch('archive', pickedIds);
+                    },
+                  },
+                  `归档选中 ${pickedIds.length} 条`,
+                ),
+              ),
+              h(
+                'div',
+                { className: 'dsh-memory-delta-suggest-list' },
+                suggestList.map((s) =>
+                  h(
+                    'label',
+                    {
+                      key: s.id,
+                      className: 'dsh-memory-delta-suggest-row',
+                      title: (s.reasons || []).join('；'),
+                    },
+                    h('input', {
+                      type: 'checkbox',
+                      checked: !!picks[s.id],
+                      onChange: (ev) => {
+                        const on = !!(ev && ev.target && ev.target.checked);
+                        setSuggestPicked((prev) => {
+                          const next = Object.assign({}, prev || {});
+                          if (on) next[s.id] = true;
+                          else delete next[s.id];
+                          return next;
+                        });
+                      },
+                    }),
+                    h('span', { className: 'dsh-memory-delta-suggest-line' }, s.line || s.id),
+                    h('span', { className: 'dsh-memory-delta-tag' }, s.confidence === 'high' ? '高置信' : '中置信'),
+                    h(
+                      'span',
+                      { className: 'dsh-memory-delta-dim dsh-memory-delta-suggest-why' },
+                      (s.reasons || [])[0] || '',
+                    ),
+                  ),
+                ),
+              ),
+              h(
+                'div',
+                { className: 'dsh-memory-delta-dim' },
+                '归档不会丢：条目进 archive/，mem recall 与面板搜索照样搜得到；想捞回来用 mem restore <id>。',
+              ),
+            );
+          })()
+        : null;
+
       const dueList = Array.isArray(state.due) ? state.due : [];
       const dueBlock = section(
         {
@@ -2858,6 +3023,7 @@ window.__ModuleLoader__.load({
         searchRow,
         statusRow,
         overBudgetNotice,
+        suggestBlock,
         flow,
         batchBar,
         // 「归类」输入的候选 = 库里**已有**的主题（写新主题是允许的，只是别造同义词）

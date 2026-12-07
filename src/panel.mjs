@@ -29,6 +29,7 @@ import path from 'node:path';
 
 import { CONFIG_FILE, applyBatch, archiveEntry, categoryOf, demoteEntry, ensureLayout, firstLine, injectPayload, promoteEntry, readAll, readEntryFile, removeEntry, renameEntry, renameTopic, resolveBudget, restoreEntry, searchLibrary, setArchiveCategory, setTopicEntry, today } from '../bin/mem.mjs';
 import { collectDue } from './due.mjs';
+import { suggestArchives } from './suggest.mjs';
 
 /** 状态路由：exact 匹配。（包名是 dsh-memory-delta，路由跟着包名走） */
 export const MEMORY_ROUTE_PATH = '/dsh-memory-delta/state';
@@ -352,6 +353,9 @@ export function buildMemoryState(L, opts = {}) {
     // 工作区规范（在工作区内，所以可以点「编辑」直接进侧边栏编辑器）
     workspaceRules: workspaceInstructionsOf(opts.workspace),
     // 归档层：只带首行 + 文件路径（面板要能列出它们、点「取回」）
+    // 建议归档：**纯计算**，只读上面的注入载荷 + 预算，不额外碰磁盘。
+    // 面板把它渲染成"勾选 → 归档选中"，走的是既有的 `op:'batch', action:'archive'`。
+    archiveSuggestions: suggestArchives({ entries: allEntries, bytes: payload.bytes, budget }),
     archive: archiveEntriesOf(L)
       .slice(0, Number.isFinite(opts.archiveLimit) ? opts.archiveLimit : PANEL_ARCHIVE_LIMIT)
       .map((e) =>
