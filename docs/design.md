@@ -760,4 +760,15 @@ key 与 id 相同时不写前缀），否则"预计省 X 字节"会骗人。同�
 **不做的**：自动归档（没有人工点头）、按"最近使用频率"排序（没有可靠的本地信号）、跨工作区批量、
 在建议里直接 `supersede`（只提供归档，退场方式仍由人在下拉里选）。
 
-**数字**：新增 `test/suggest-tests.mjs` **37 断言**；总量 **1293 → 1330**（plugin 317 → 327）。
+**归档分类（2026-12-07 追加，用户真机反馈）**：建议弹出来时，用户不知道"归档到哪一层"。现在
+每条建议自带一个分类（`due-overdue → 暂时不用`、`done-word → 已蒸馏`、`snapshot-word → 已废弃`），
+建议区有一条下拉可一次改掉本次全部的分类（默认取众数，并列偏向「已蒸馏」），点「归档选中」走的是
+**同一个批量路由**（`op:batch action:archive category`），宿主侧 `applyBatch` 早就支持带分类，
+所以只是把参数接上、没有新增写库路径。
+
+**踩坑（客户端）**：默认勾选**不能**在 `load()` 的 `.then` 里 `setState` 预设 —— 测试用的假 React 在
+渲染过程中同步执行 `useEffect`，`fn()` 里的 `setState` 会触发嵌套 render（`cursor` 归零），外层 render
+继续跑时 hook 槽位错开，预设值写进别的槽 → checkbox 永远 `false`。改成**渲染期从 data 推导**：
+`suggestPicked === null` 用宿主默认（高置信勾、中置信不勾），`{}` 才是"用户点了全不选"。
+
+**数字**：新增 `test/suggest-tests.mjs` **47 断言**（含归档分类的映射三条、高置信优先、默认分类众数、客户端接线的三选项与 `runBatch('archive', pickedIds, { category: catNow })`）；总量 **1293 → 1326**（plugin 317 → 327，client 358 → 367）。

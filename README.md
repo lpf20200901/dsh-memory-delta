@@ -12,7 +12,7 @@ zero-dependency standalone CLI. It borrows the *spec / change / archive* discipl
 > please file issues and pull requests on GitHub.
 
 > Status: **M1–M4 done**; M3/M4 (differential injection, both tools, the distillation nudge) were
-> verified inside a real DSH session, and the later improvements are covered by 1330 assertions
+> verified inside a real DSH session, and the later improvements are covered by 1326 assertions
 > plus a real-machine preflight. See [Verification](#verification).
 >
 > **Questions?** → [FAQ](docs/faq.md) — "is the whole memory re-sent on every turn?", "what happens when a
@@ -268,21 +268,21 @@ Checked item by item inside a real DSH session:
 ## Development
 
 ```bash
-npm test        # 1330 assertions, zero dependencies
+npm test        # 1326 assertions, zero dependencies
 ```
 
 | Suite | Assertions | Covers |
 | --- | --- | --- |
 | `test/run-tests.mjs` | 295 | CLI end-to-end (incl. a non-ASCII path regression, ranked recall, `mem due`, `mem rename` with reference sync, key-as-file-name, the `topic` lifecycle, reserved topic names, injection-text slimming, hand-written frontmatter fidelity, and reference cleanup on `restore`) |
 | `test/planner-tests.mjs` | 53 | the diff algorithm, the injected-text rendering, and the source shape having to pass DSH's session-format admission (from v4 the `kind` must be a producer-owned kind, never `plugin`) |
-| `test/suggest-tests.mjs` | 37 | the **"what to archive" suggestions**: the byte cost is computed exactly the way injection renders it (`LINE_CAP` / `KEY_CAP`, key omitted when it equals the id), the three deterministic signals ("review date overdue" and "the first line says *already done*" are high confidence and default-ticked; "looks like a dated snapshot" is medium and unticked), plus the **definition / enumeration guards** that killed the three false positives it found on the real store on the first run (a line that *defines* a rule, a word inside a `、` list, and the noun `快照` in "index snapshot") |
+| `test/suggest-tests.mjs` | 47 | the **"what to archive" suggestions**: the byte cost is computed exactly the way injection renders it (`LINE_CAP` / `KEY_CAP`, key omitted when it equals the id), the three deterministic signals ("review date overdue" and "the first line says *already done*" are high confidence and default-ticked; "looks like a dated snapshot" is medium and unticked), plus the **definition / enumeration guards** that killed the three false positives it found on the real store on the first run (a line that *defines* a rule, a word inside a `、` list, and the noun `快照` in "index snapshot") |
 | `test/search-tests.mjs` | 56 | tokenizing / per-layer weighting / scoring / snippet selection (pure logic) |
 | `test/due-tests.mjs` | 93 | `verify_when` parsing (dates, relative phrases, prose) and due collection (pure logic) |
 | `test/session-format-tests.mjs` | 17 | **the session-format contract, checked against the kernel's own admission function** (the written source passes v4 admission, the retired `plugin` wrapper is still refused by it, all four historical read shapes are recognised, and no file hand-writes a `kind` literal outside `memorySource()`) |
 | `test/peer-range-tests.mjs` | 28 | **the peer contract: the declared host ranges must cover every kernel we claim to support** — written as one prerelease-tagged caret per supported line (a `^0.1.x` caret cannot cross a minor, and the prerelease tuple rule makes a single wide range fail every checker that leaves `includePrerelease` off); also pins the vendor pairings, the version boundaries, and two **corrected-causality** controls (both kernel generations do pass `includePrerelease`, so the old range actually satisfied the real preflight — "the official build was disabled by peers" was a misdiagnosis of mine). SKIPs its 23 semantic assertions without `semver`; with `DSH_REQUIRE_SEMVER=1` a SKIP becomes a failure (used by the release checklist) |
 | `test/hook-tests.mjs` | 66 | plugin wiring (fake agent / decision): diff injection, when the side-car state is committed, nudge, due reminder |
 | `test/plugin-tests.mjs` | 327 | plugin integration (stubbed DSH modules, real `apply()` + both tools + all three panel routes + promote/rename/topic/batch actually writing the store + 400-vs-500 error classification + whitelist/origin checks + tool-output contract and render text) |
-| `test/client-tests.mjs` | 358 | the sidebar panel bundle (fake React + fake `fetch`: grouping/collapse, the four dimensions across all three stages, topic assignment, batch selection, entry click → `openFile`, search timing and truncation, promote/tidy, failure states; plus the "apply must stay safe when better-sidebar is absent" regression and the **hostile-façade / unload-timing** group: reading an unexposed `inject` must not throw, a timer firing after the fiber is gone must not leak an exception into the host, and bounded polling stops at 40) |
+| `test/client-tests.mjs` | 367 | the sidebar panel bundle (fake React + fake `fetch`: grouping/collapse, the four dimensions across all three stages, topic assignment, batch selection, entry click → `openFile`, search timing and truncation, promote/tidy, failure states; plus the "apply must stay safe when better-sidebar is absent" regression and the **hostile-façade / unload-timing** group: reading an unexposed `inject` must not throw, a timer firing after the fiber is gone must not leak an exception into the host, and bounded polling stops at 40) |
 
 `test/plugin-tests.mjs` replaces the four `@deepseek-ai/*` packages with the stubs in `test/stubs/`
 (via `test/stub-loader.mjs`) and **actually `apply()`s the plugin**, so its behaviour is verifiable

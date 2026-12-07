@@ -2315,6 +2315,55 @@ section('组件：超预算');
 
 /* ------------------------- 组件：归档层要露个面（不然像凭空消失） */
 
+section('组件：建议归档区（勾选 / 默认高置信 / 分类下拉）');
+{
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const withSuggest = {
+    ...SAMPLE,
+    bytes: 4687,
+    archiveSuggestions: {
+      overBudget: false,
+      bytes: 4687,
+      budget: 5000,
+      suggestions: [
+        { id: 'demo-done', key: 'demo-done', type: 'fact', line: '这条已实测验证完毕', date: '2026-12-07', bytes: 62, confidence: 'high', reasons: ['首行写着“已…”'], hits: [{ id: 'done-word', confidence: 'high', category: '已蒸馏' }], category: '已蒸馏', checked: true },
+        { id: 'demo-snap', key: 'demo-snap', type: 'fact', line: '截至 12-07 有 2 条', date: '2026-12-07', bytes: 60, confidence: 'medium', reasons: ['像时点快照'], hits: [{ id: 'snapshot-word', confidence: 'medium', category: '已废弃' }], category: '已废弃', checked: false },
+      ],
+      totals: { count: 2, high: 1, checked: 1, savedBytes: 62, category: '已蒸馏', categories: [{ label: '已蒸馏', count: 1 }, { label: '已废弃', count: 1 }, { label: '暂时不用', count: 0 }] },
+    },
+  };
+  globalThis.fetch = (url, options) => {
+    const body = options && options.body ? JSON.parse(options.body) : null;
+    calls.push({ url, body });
+    const payload = url === '/dsh-memory-delta/action' ? { ok: true, op: 'batch', action: body?.action, succeeded: body?.ids || [], failed: [] } : withSuggest;
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(payload) });
+  };
+  const mounted = mountPanel({ scope: { sessionId: 's1', cwd: 'D:\\proj' }, hostCtx: { betterSidebar: fakeSidebar().service } });
+  await flush();
+  const text = allText(mounted.tree());
+  check('建议区渲染出来（标题带条数）', /建议归档 2 条/.test(text), text.slice(0, 200));
+  check('每条建议标出归类（→ 已蒸馏）', text.includes('→ 已蒸馏') && text.includes('→ 已废弃'), text.slice(0, 300));
+
+  const boxes = findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest-row').map((row) => row.kids.find((k) => k.type === 'input'));
+  check('高置信默认勾上', boxes[0]?.props?.checked === true, JSON.stringify(boxes.map((b) => b && b.props && b.props.checked)));
+  check('中置信默认不勾', boxes[1]?.props?.checked === false);
+
+  // 分类下拉：默认取 totals.category，改了就按改的传
+  const select = mounted.tree().kids ? findAllByClass(mounted.tree(), 'dsh-memory-delta-mini').find((n) => n.type === 'select') : null;
+  check('工具行里有分类下拉', Boolean(select));
+  check('下拉默认选中建议的分类', select?.props?.value === '已蒸馏', String(select?.props?.value));
+  select.props.onChange({ target: { value: '暂时不用' } });
+  const archiveBtn = findAllByClass(mounted.tree(), 'dsh-memory-delta-mini').filter((n) => n.type === 'button').find((n) => allText(n).includes('归档选中'));
+  check('按钮文案跟着勾选数走', allText(archiveBtn).includes('归档选中 1 条'), allText(archiveBtn));
+  archiveBtn.props.onClick({ stopPropagation() {} });
+  await flush();
+  const batchCall = calls.find((c) => c.body && c.body.op === 'batch' && c.body.action === 'archive');
+  check('批量归档带上用户选的分类', batchCall?.body?.category === '暂时不用', JSON.stringify(batchCall?.body));
+  check('批量归档用的是勾选的那条', Array.isArray(batchCall?.body?.ids) && batchCall.body.ids.length === 1 && batchCall.body.ids[0] === 'demo-done', JSON.stringify(batchCall?.body?.ids));
+  globalThis.fetch = originalFetch;
+}
+
 section('组件：状态行标出归档条数');
 {
   const originalFetch = globalThis.fetch;

@@ -146,7 +146,37 @@ section('接线：panel.mjs 真的把建议塞进 state 了');
   check('客户端消费 state.archiveSuggestions', client.includes('state.archiveSuggestions'));
   check('客户端用 checkbox 勾选', client.includes("type: 'checkbox'"));
   check('归档走既有 batch 路由（不新开写库路径）', client.includes("runBatch('archive'"));
+  check('批次带上分类（category）', client.includes("runBatch('archive', pickedIds, { category: catNow })"));
+  check('客户端有分类下拉（已蒸馏/已废弃/暂时不用）', client.includes("['已蒸馏', '已废弃', '暂时不用']"));
   check('判据表非空且都有 confidence', SUGGEST_RULES.length >= 2 && SUGGEST_RULES.every((r) => r.confidence === 'high' || r.confidence === 'medium'));
+}
+
+section('归档分类：每条建议带 category，下拉默认取众数');
+{
+  const done = suggestArchives({ entries: [{ id: 'd1', line: '这个坑已修复' }] });
+  check('“已…”收尾 → 已蒸馏', done.suggestions[0].category === '已蒸馏');
+  const snap = suggestArchives({ entries: [{ id: 's1', line: '截至 2026-12-01 下载 3 次' }] });
+  check('时点快照 → 已废弃', snap.suggestions[0].category === '已废弃');
+  const due = suggestArchives({ entries: [{ id: 'o1', line: '等着复核', verifyWhen: '2周后', overdueDays: 3 }] });
+  check('复核期已过 → 暂时不用', due.suggestions[0].category === '暂时不用');
+  check('优先级：高置信判据出场时取它（不会因为“像快照”就归成已废弃）', (() => {
+    const r = suggestArchives({ entries: [{ id: 'm1', line: '截至 12-01 已合并 PR' }] });
+    return r.suggestions[0].category === '已蒸馏';
+  })());
+  check('totals.category = 出现最多的分类', snap.totals.category === '已废弃');
+  check('totals.categories 三类都报（含 0）', snap.totals.categories.length === 3 && snap.totals.categories.every((c) => Number.isFinite(c.count)));
+  check('categories 计数正确', (() => {
+    const r = suggestArchives({
+      entries: [
+        { id: 'a', line: '已修复' },
+        { id: 'b', line: '已发布' },
+        { id: 'c', line: '截至 12-01 有 2 条' },
+      ],
+    });
+    const map = Object.fromEntries(r.totals.categories.map((c) => [c.label, c.count]));
+    return map['已蒸馏'] === 2 && map['已废弃'] === 1 && map['暂时不用'] === 0;
+  })());
+  check('空列表时默认分类回落到已蒸馏', suggestArchives({ entries: [] }).totals.category === '已蒸馏');
 }
 
 /* ------------------------------------------------------------- 汇总 */

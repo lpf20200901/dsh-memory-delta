@@ -77,23 +77,72 @@ export const SUGGEST_RULES = [
   {
     id: 'due-overdue',
     confidence: 'high',
+    category: '暂时不用',
     match: (e) => Number.isFinite(e?.overdueDays) && e.overdueDays >= 0,
     reason: (e) => `复核期到了（${e?.verifyWhen || 'verify_when'}，已过 ${e.overdueDays} 天没复核）`,
   },
   {
     id: 'done-word',
     confidence: 'high',
+    category: '已蒸馏',
     match: (e) => doneMatch(e?.line),
     reason: () => '首行写着“已…”：事情已经收尾，不必每轮再提醒一次',
   },
   {
     id: 'snapshot-word',
     confidence: 'medium',
+    category: '已废弃',
     // 只认"截至/当时/目前共 + 数字"这种真带时点的写法（真实库里 `…上游卡索引快照` 就被误伤过）。
     match: (e) => /(截至|当时|目前共)\s*[0-9]/.test(String(e?.line ?? '')),
     reason: () => '像时点快照：里面的数字会过时',
   },
 ];
+
+/**
+ * 归档分类的默认建议（2026-12-07 用户提的：批量归档也要能指定"已蒸馏/已废弃/暂时不用"）。
+ *
+ * 为什么要"建议"而不是让人每次选：三条判据天然对应三种退场理由 ——
+ *   · 事情已收尾（结论已进文档/已被新版本顶上）→ **已蒸馏**
+ *   · 复核期过了、可能以后还用 → **暂时不用**
+ *   · 里面的数字已经过时、没有再用价值 → **已废弃**
+ * 分类只影响归档层的分组，**改错代价很低**（条目行上随时能改），所以给个默认、允许一键覆盖。
+ *
+ * 归类顺序：高置信判据优先，其次按规则表顺序 —— 同一行命中多条时取"最像它为什么退场"的那条。
+ * @param {{confidence?: string, reasons?: Array<{id: string}>}} suggestion
+ * @returns {'已蒸馏' | '已废弃' | '暂时不用'}
+ */
+export const CATEGORY_FALLBACK = '已蒸馏';
+
+export function categoryOfSuggestion(suggestion) {
+  const hits = Array.isArray(suggestion?.hits) ? suggestion.hits : [];
+  const high = hits.find((h) => h && h.confidence === 'high');
+  const picked = high || hits[0];
+  return picked && CATEGORY_LABELS.includes(picked.category) ? picked.category : CATEGORY_FALLBACK;
+}
+
+/**
+ * 一键归档时下拉框的默认值：取**建议里出现最多的分类**（并列时偏向「已蒸馏」）。
+ * 用户改了下拉框就按他改的来 —— 这里只是"别让人从零选"。
+ */
+export function defaultCategory(suggestions = []) {
+  const tally = new Map();
+  for (const s of Array.isArray(suggestions) ? suggestions : []) {
+    const c = CATEGORY_LABELS.includes(s?.category) ? s.category : CATEGORY_FALLBACK;
+    tally.set(c, (tally.get(c) || 0) + 1);
+  }
+  let best = CATEGORY_FALLBACK;
+  let bestCount = -1;
+  for (const label of CATEGORY_LABELS) {
+    const count = tally.get(label) || 0;
+    if (count > bestCount) {
+      best = label;
+      bestCount = count;
+    }
+  }
+  return best;
+}
+
+export const CATEGORY_LABELS = ['已蒸馏', '已废弃', '暂时不用'];
 
 const safeMatch = (rule, entry) => {
   try {
@@ -126,7 +175,7 @@ export function suggestArchives(input = {}) {
     const hits = SUGGEST_RULES.filter((rule) => safeMatch(rule, entry));
     if (!hits.length) continue;
     const confidence = hits.some((rule) => rule.confidence === 'high') ? 'high' : 'medium';
-    suggestions.push({
+    const item = {
       id: entry.id,
       key: entry.key ?? null,
       type: entry.type,
@@ -135,8 +184,11 @@ export function suggestArchives(input = {}) {
       bytes: entryBytes(entry),
       confidence,
       reasons: hits.map((rule) => rule.reason(entry)),
+      hits: hits.map((rule) => ({ id: rule.id, confidence: rule.confidence, category: rule.category })),
       checked: confidence === 'high',
-    });
+    };
+    item.category = categoryOfSuggestion(item);
+    suggestions.push(item);
   }
 
   // 高置信在前；同置信度按"省得多"排（先腾出预算）
@@ -156,6 +208,8 @@ export function suggestArchives(input = {}) {
       high: suggestions.filter((s) => s.confidence === 'high').length,
       checked: picked.length,
       savedBytes: picked.reduce((sum, s) => sum + s.bytes, 0),
+      category: defaultCategory(suggestions),
+      categories: CATEGORY_LABELS.map((label) => ({ label, count: suggestions.filter((s) => s.category === label).length })),
     },
   };
 }

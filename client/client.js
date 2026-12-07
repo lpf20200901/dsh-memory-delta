@@ -824,12 +824,14 @@ window.__ModuleLoader__.load({
               // 建议区的默认勾选 = 宿主判的"高置信"；每次拉状态都重置（列表本身会变）。
               const sug = data && data.archiveSuggestions;
               if (sug && Array.isArray(sug.suggestions)) {
-                const init = {};
-                for (const s of sug.suggestions) if (s.checked) init[s.id] = true;
-                setSuggestPicked(init);
+                // 不在这里改 picks：默认勾选是**渲染期从 data 推的**（`suggestPicked === null` 时），
+                // 这样"数据到了"和"勾选被重置"就不会互相打架（见 suggestBlock 里的推导）。
+                setSuggestPicked(null);
               } else {
                 setSuggestPicked(null);
               }
+              // 分类下拉每次都回到"建议的默认值"（用户改过的那次选择不跨刷新保留）。
+              setSuggestCategory(null);
               // 反推修正：宿主回的 workspace 才是权威（scope 里可能压根没有 cwd）。
               // 只在**真的变了**的时候才 set，否则每次挂载都会因为 workspace 变化多打一次请求。
               if (!ws && typeof data.workspace === 'string' && data.workspace) {
@@ -907,6 +909,7 @@ window.__ModuleLoader__.load({
        * `null` = 还没动过（用宿主给的默认：高置信勾上、中置信不勾）。
        */
       const [suggestPicked, setSuggestPicked] = useState(null);
+      const [suggestCategory, setSuggestCategory] = useState(null);
       /** 批量归类的行内输入（`{ value }`，null = 没打开）。 */
       const [batchTopic, setBatchTopic] = useState(null);
       /** 归档确认里选的分类（默认「已废弃」，可改成「暂时不用」或自己写）。 */
@@ -1996,12 +1999,22 @@ window.__ModuleLoader__.load({
       const suggestList = suggestionData && Array.isArray(suggestionData.suggestions) ? suggestionData.suggestions : [];
       const suggestBlock = suggestList.length
         ? (() => {
-            const picks = suggestPicked || {};
+            // `null` = 还没动过 → 用宿主判的默认（高置信勾上、中置信不勾）；`{}` = 用户点了全不选。
+            const picks =
+              suggestPicked === null
+                ? suggestList.reduce((acc, s) => {
+                    if (s.checked) acc[s.id] = true;
+                    return acc;
+                  }, {})
+                : suggestPicked;
             const pickedIds = suggestList.filter((s) => picks[s.id]).map((s) => s.id);
             const savedBytes = suggestList
               .filter((s) => picks[s.id])
               .reduce((n, s) => n + (Number(s.bytes) || 0), 0);
             const afterBytes = Math.max(0, bytes - savedBytes);
+            const catTally = suggestionData && suggestionData.totals && suggestionData.totals.category;
+            const defaultCat = ARCHIVE_PRESET_CATEGORIES.concat('已蒸馏').includes(catTally) ? catTally : '已蒸馏';
+            const catNow = ARCHIVE_PRESET_CATEGORIES.concat('已蒸馏').includes(suggestCategory) ? suggestCategory : defaultCat;
             return h(
               'div',
               { className: 'dsh-memory-delta-suggest' },
@@ -2054,10 +2067,23 @@ window.__ModuleLoader__.load({
                     disabled: pickedIds.length === 0 || pendingId === '__batch__',
                     onClick: (ev) => {
                       stop(ev);
-                      if (pickedIds.length) runBatch('archive', pickedIds);
+                      if (pickedIds.length) runBatch('archive', pickedIds, { category: catNow });
                     },
                   },
                   `归档选中 ${pickedIds.length} 条`,
+                ),
+                h('span', { className: 'dsh-memory-delta-dim' }, '归到'),
+                h(
+                  'select',
+                  {
+                    className: 'dsh-memory-delta-mini',
+                    value: catNow,
+                    onChange: (ev) => setSuggestCategory((ev && ev.target ? ev.target.value : '') || null),
+                    title: '这些条目归档后进哪一层（条目行上随时能改）',
+                  },
+                  ['已蒸馏', '已废弃', '暂时不用'].map((label) =>
+                    h('option', { key: label, value: label }, label),
+                  ),
                 ),
               ),
               h(
@@ -2077,7 +2103,7 @@ window.__ModuleLoader__.load({
                       onChange: (ev) => {
                         const on = !!(ev && ev.target && ev.target.checked);
                         setSuggestPicked((prev) => {
-                          const next = Object.assign({}, prev || {});
+                          const next = Object.assign({}, prev === null ? picks : prev || {});
                           if (on) next[s.id] = true;
                           else delete next[s.id];
                           return next;
@@ -2086,6 +2112,9 @@ window.__ModuleLoader__.load({
                     }),
                     h('span', { className: 'dsh-memory-delta-suggest-line' }, s.line || s.id),
                     h('span', { className: 'dsh-memory-delta-tag' }, s.confidence === 'high' ? '高置信' : '中置信'),
+                    s.category
+                      ? h('span', { className: 'dsh-memory-delta-tag' }, `→ ${s.category}`)
+                      : null,
                     h(
                       'span',
                       { className: 'dsh-memory-delta-dim dsh-memory-delta-suggest-why' },
