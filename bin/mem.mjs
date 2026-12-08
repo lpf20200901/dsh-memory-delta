@@ -20,8 +20,9 @@ import { fileURLToPath } from 'node:url';
 import { renderBaseline } from '../src/planner.mjs';
 import { collectDue, duePhrase } from '../src/due.mjs';
 import { LAYER_WEIGHT, MAX_LINE_HITS, findMatches, rankDocs } from '../src/search.mjs';
+import { suggestArchives } from '../src/suggest.mjs';
 
-const VERSION = '1.3.5';
+const VERSION = '1.3.6';
 const CONFIG_FILE = 'memory.config.json';
 const TYPES = ['fact', 'decision'];
 const STATUSES = ['active', 'superseded', 'expired'];
@@ -1721,6 +1722,107 @@ function cmdInject(opts) {
   }
 }
 
+/* --------------------------------------------------------------- stats */
+
+/**
+ * 记忆库体检：一条命令说清「占多少预算、东西都堆在哪、有哪些该退场」。
+ *
+ * 只读，不改库；`--json` 给脚本用。字节口径与注入完全同源（同一个 injectPayload），
+ * 所以这里报的 4906/5000 就是模型每轮真实看到的那段。
+ *
+ * @param {string} root 记忆库根
+ * @param {{budget?: number}} [opts]
+ */
+export function computeStats(root, { budget } = {}) {
+  const cfg = loadConfig(root);
+  const L = ensureLayout(root, { create: false });
+  const cap = resolveBudget(budget, cfg?.injectBudget);
+  const payload = injectPayload(L, cap);
+  const allEntries = injectPayload(L, Number.MAX_SAFE_INTEGER).entries;
+  const rows = readAll(L);
+
+  const where = { facts: 0, decisions: 0, inbox: 0, archive: 0, journal: 0, other: 0 };
+  const status = {};
+  const topics = new Map();
+  for (const e of rows) {
+    if (e.error) continue;
+    const bucket = Object.hasOwn(where, e.where) ? e.where : 'other';
+    where[bucket] += 1;
+    const st = String(e.data?.status || 'unknown');
+    status[st] = (status[st] || 0) + 1;
+    if (e.where === 'facts' || e.where === 'decisions') {
+      const topic = String(e.data?.topic || '').trim() || '（未归主题）';
+      topics.set(topic, (topics.get(topic) || 0) + 1);
+    }
+  }
+
+  const due = collectDue(dueInput(L), today(), { within: 0 });
+  const suggestions = suggestArchives({ entries: allEntries, bytes: payload.bytes, budget: cap });
+  const topicRows = [...topics.entries()]
+    .sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0]), 'zh'))
+    .map(([topic, count]) => ({ topic, count }));
+
+  return {
+    root,
+    bytes: payload.bytes,
+    budget: cap,
+    over: payload.overBudget,
+    overBy: Math.max(0, payload.bytes - cap),
+    active: payload.entries.length,
+    where,
+    status,
+    topics: topicRows,
+    due: due.length,
+    overdue: due.filter((d) => Number(d.overdueDays) > 0).length,
+    candidates: {
+      count: suggestions.suggestions.length,
+      checked: suggestions.suggestions.filter((s) => s.checked).length,
+      high: suggestions.totals.high,
+      savedBytes: suggestions.totals.savedBytes,
+    },
+  };
+}
+
+function cmdStats(opts) {
+  const root = resolveRoot(opts.root);
+  if (!fs.existsSync(root)) {
+    bad(`记忆库不存在：${root}（先 mem init）`);
+    process.exitCode = 1;
+    return;
+  }
+  // 写坏了库也不该让"看一眼家底"失败：ensureLayout 在 computeStats 里不建目录
+  const s = computeStats(root, { budget: opts.budget ? Number(opts.budget) : undefined });
+
+  if (opts.json) {
+    console.log(JSON.stringify(s, null, 2));
+    return;
+  }
+
+  console.log(`记忆库：${root}`);
+  const head = `${s.bytes} / ${s.budget} 字节`;
+  if (s.over) {
+    bad(`注入 ${head} —— 超出 ${s.overBy} 字节（${s.active} 条常驻）`);
+  } else {
+    ok(`注入 ${head} —— 还剩 ${s.budget - s.bytes} 字节（${s.active} 条常驻）`);
+  }
+  console.log(
+    `条目：事实 ${s.where.facts} · 决策 ${s.where.decisions} · 收件箱 ${s.where.inbox} · 归档 ${s.where.archive}` +
+      (s.where.journal ? ` · 流水 ${s.where.journal}` : ''),
+  );
+  if (s.due) {
+    console.log(`${c(33, '复核')}：${s.due} 条到期（其中 ${s.overdue} 条已超期）→ mem due`);
+  }
+  if (s.candidates.count) {
+    console.log(
+      `${c(36, '可归档候选')}：${s.candidates.count} 条（默认勾 ${s.candidates.checked} 条，预计省 ${s.candidates.savedBytes} 字节）` +
+        ` → mem archive <id>，或打开面板「建议归档」`,
+    );
+  }
+  if (s.topics.length) {
+    console.log(dim(`主题：${s.topics.slice(0, 8).map((t) => `${t.topic} ${t.count}`).join(' · ')}${s.topics.length > 8 ? ' …' : ''}`));
+  }
+}
+
 /**
  * 把记忆库摊平成「可检索文档」列表。
  *
@@ -2176,6 +2278,7 @@ if (isMain) {
     case 'journal': cmdJournal(opts); break;
     case 'recall': cmdRecall(opts); break;
     case 'due': cmdDue(opts); break;
+    case 'stats': cmdStats(opts); break;
     case 'version': case '--version': console.log(VERSION); break;
     case 'help': case '--help': case undefined: usage(); break;
     default: fail(`未知命令：${cmd}\n跑 mem help 看用法`);
@@ -2253,6 +2356,9 @@ function usage() {
   due [--within N] [--json]
                            列出到了 verify_when 复核期的 active 条目（默认只看已到期）
                            --within N 提前 N 天提醒；没有到期项时不算失败（退出码 0）
+  stats [--budget <字节>] [--json]
+                          体检：注入字节 / 预算余量 / 各层条数 / 到期 / 可归档候选 / 主题分布
+                           只读；字节口径与 inject 同源，--json 给脚本用
 
 根目录解析：--root > $DSH_MEMORY_ROOT > <cwd>/memory`);
 }

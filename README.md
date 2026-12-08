@@ -243,6 +243,8 @@ mem inject [--json] [--budget 3072]   # render what should be injected; --json a
 mem recall <keywords> [--where all|facts|decisions|inbox|archive|journal|sessions|index] [--limit N] [--json]
                        # relevance-ranked: Chinese is matched by bigram, no spaces needed
 mem due [--within N] [--json]   # entries whose verify_when is due (--within N also warns N days ahead)
+mem stats [--budget N] [--json]  # one-screen health check: injected bytes vs budget, entries per layer,
+                                 # due count, archive candidates (same rules as the panel), topic spread
 mem journal add "one line"
 ```
 

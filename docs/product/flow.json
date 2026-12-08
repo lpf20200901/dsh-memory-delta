@@ -2,8 +2,8 @@
   "schema": "product-flow/v0",
   "project": "dsh-memory-delta",
   "root": "D:\\idea2023\\ai\\dsh-memory-delta",
-  "current": "v1.3.5",
-  "stage": "released",
+  "current": "v1.3.6",
+  "stage": "build",
   "stages": [
     "propose",
     "design",
@@ -22,8 +22,11 @@
       "missing": []
     },
     "build": {
-      "passed": true,
-      "missing": []
+      "passed": false,
+      "missing": [
+        "真机 `mem stats` 输出核对",
+        "面板「建议归档」与 stats 口径一致（已有测试）"
+      ]
     },
     "verify": {
       "passed": true,
@@ -44,7 +47,12 @@
       "version": "v1.3.5",
       "stage": "released",
       "note": "四渠道已发：GitHub/Gitee Release + npm 1.3.5 + 市场 PR #21506 + 推荐目录 PR #1334（两个 PR 待合并）。建议归档功能 1328 断言全绿、真机验证通过"
+    },
+    {
+      "version": "v1.3.6",
+      "stage": "build",
+      "note": "mem stats（注入字节 / 各层条数 / 到期 / 可归档候选 / 主题分布）；等真机重启验证后进 verify"
     }
   ],
-  "updatedAt": "2026-12-07"
+  "updatedAt": "2026-12-08"
 }
