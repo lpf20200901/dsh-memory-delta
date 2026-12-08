@@ -3,7 +3,7 @@
   "project": "dsh-memory-delta",
   "root": "D:\\idea2023\\ai\\dsh-memory-delta",
   "current": "v1.3.6",
-  "stage": "build",
+  "stage": "release",
   "stages": [
     "propose",
     "design",
@@ -22,19 +22,21 @@
       "missing": []
     },
     "build": {
-      "passed": false,
-      "missing": [
-        "真机 `mem stats` 输出核对",
-        "面板「建议归档」与 stats 口径一致（已有测试）"
-      ]
+      "passed": true,
+      "missing": []
     },
     "verify": {
       "passed": true,
       "missing": []
     },
     "release": {
-      "passed": true,
-      "missing": []
+      "passed": false,
+      "missing": [
+        "GitHub Release 附件",
+        "npm 1.3.6",
+        "Gitee 发行版",
+        "市场条目 PR"
+      ]
     }
   },
   "history": [
@@ -50,8 +52,8 @@
     },
     {
       "version": "v1.3.6",
-      "stage": "build",
-      "note": "mem stats（注入字节 / 各层条数 / 到期 / 可归档候选 / 主题分布）；等真机重启验证后进 verify"
+      "stage": "release",
+      "note": "9a85a02 / tag v1.3.6 / tgz 214,265 字节 sha256 1f8c22ca；市场分支已推 fork，等 Release、npm、Gitee、市场 PR"
     }
   ],
   "updatedAt": "2026-12-08"
