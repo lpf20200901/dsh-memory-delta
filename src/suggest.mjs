@@ -153,10 +153,19 @@ const safeMatch = (rule, entry) => {
   }
 };
 
+/** 「模型补的建议」放这里（库根、不进注入），面板读它并进候选。 */
+export const MANUAL_CANDIDATES_FILE = '.archive-candidates.json';
+
 /**
  * 生成归档建议。
  *
- * @param {{entries?: Array<object>, bytes?: number, budget?: number, limit?: number}} [input]
+ * `manual` 是**模型或人另写**的候选（`<库根>/.archive-candidates.json`），用来补规则判不出来的语义判断
+ * （用户 2026-12-09 提的：「手动能不能你补呢」）。它们与规则建议同权展示，但
+ *   · `confidence: 'medium'`、`checked: false` —— 不是确定性信号，**绝不默认勾选**；
+ *   · 命中同一条时以规则结论为准（规则的依据写得比人话清楚）。
+ *
+ * @param {{entries?: Array<object>, bytes?: number, budget?: number, limit?: number,
+ *   manual?: Array<{id?: string, why?: string}>}} [input]
  *   `entries` 用 `injectPayload()` 的条目形状（`id/line/key/type/date/verifyWhen/overdueDays`）。
  * @returns {{overBudget: boolean, bytes: number, budget: number,
  *   suggestions: Array<{id:string,key:string|null,type:string,line:string,date:string|null,
@@ -189,6 +198,32 @@ export function suggestArchives(input = {}) {
     };
     item.category = categoryOfSuggestion(item);
     suggestions.push(item);
+  }
+
+  // 手动候选（模型/人写的）：补规则判不出来的语义判断
+  const manual = Array.isArray(input.manual) ? input.manual : [];
+  const seen = new Set(suggestions.map((s) => s.id));
+  for (const raw of manual) {
+    const id = typeof raw?.id === 'string' ? raw.id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    const entry = entries.find((e) => e && e.id === id);
+    if (!entry) continue; // 条目已不在常驻层（被归档/改名）→ 静默跳过，别列一条点不动的
+    const why = typeof raw?.why === 'string' && raw.why.trim() ? raw.why.trim() : '模型/人工补充的候选';
+    seen.add(id);
+    suggestions.push({
+      id,
+      key: entry.key ?? null,
+      type: entry.type,
+      line: String(entry.line ?? ''),
+      date: entry.date ?? null,
+      bytes: entryBytes(entry),
+      confidence: 'medium',
+      reasons: [why],
+      hits: [{ id: 'manual', confidence: 'medium', category: CATEGORY_FALLBACK }],
+      checked: false,
+      source: 'manual',
+      category: CATEGORY_FALLBACK,
+    });
   }
 
   // 高置信在前；同置信度按"省得多"排（先腾出预算）

@@ -9,12 +9,14 @@
  *   3. 排序、上限、totals 的字节数 —— 面板顶部显示的那个"预计省 N 字节"就是它。
  */
 
-import { readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 import { KEY_CAP, LINE_CAP } from '../src/planner.mjs';
-import { SUGGEST_LIMIT, SUGGEST_RULES, entryBytes, suggestArchives } from '../src/suggest.mjs';
+import { SUGGEST_LIMIT, SUGGEST_RULES, entryBytes, suggestArchives, MANUAL_CANDIDATES_FILE } from '../src/suggest.mjs';
+import { readManualCandidates } from '../src/panel.mjs';
 
 let pass = 0;
 let fail = 0;
@@ -141,7 +143,7 @@ section('接线：panel.mjs 真的把建议塞进 state 了');
 {
   const panel = readFileSync(path.join(here, '..', 'src', 'panel.mjs'), 'utf8');
   check('panel.mjs 引了 suggestArchives', panel.includes("from './suggest.mjs'"));
-  check('buildMemoryState 返回 archiveSuggestions', /archiveSuggestions:\s*suggestArchives\(/.test(panel));
+  check('buildMemoryState 返回 archiveSuggestions', /archiveSuggestions:\s*\(\(\)/.test(panel) && panel.includes('manual: manual.candidates'));
   const client = readFileSync(path.join(here, '..', 'client', 'client.js'), 'utf8');
   check('客户端消费 state.archiveSuggestions', client.includes('state.archiveSuggestions'));
   check('客户端用 checkbox 勾选', client.includes("type: 'checkbox'"));
@@ -177,6 +179,62 @@ section('归档分类：每条建议带 category，下拉默认取众数');
     return map['已蒸馏'] === 2 && map['已废弃'] === 1 && map['暂时不用'] === 0;
   })());
   check('空列表时默认分类回落到已蒸馏', suggestArchives({ entries: [] }).totals.category === '已蒸馏');
+}
+
+section('手动候选（模型/人写的 .archive-candidates.json）');
+{
+  const entries = [
+    { id: 'keep-1', line: '已被取代的老结论' },
+    { id: 'done-1', line: '这个坑已修复' },
+  ];
+  const withManual = suggestArchives({
+    entries,
+    bytes: 5200,
+    budget: 5000,
+    manual: [{ id: 'keep-1', why: '后面 v1.3.4 已经顶掉它了' }],
+  });
+  const manual = withManual.suggestions.find((s) => s.id === 'keep-1');
+  check('手动候选会出现在建议里', !!manual);
+  check('带 source=manual 标记', manual && manual.source === 'manual');
+  check('手动候选绝不默认勾选（不是确定性信号）', manual && manual.checked === false && manual.confidence === 'medium');
+  check('理由用候选文件里那句 why', manual && manual.reasons[0] === '后面 v1.3.4 已经顶掉它了');
+  check('手动候选也带分类（默认已蒸馏）', manual && manual.category === '已蒸馏');
+  check('手动候选的字节数与规则建议同源', manual && manual.bytes > 0);
+
+  const overlap = suggestArchives({
+    entries,
+    manual: [{ id: 'done-1', why: '重复' }],
+  });
+  const doneRow = overlap.suggestions.find((s) => s.id === 'done-1');
+  check('同一 id 命中规则时以规则为准（不重复列、confidence 仍是 high）', overlap.suggestions.filter((s) => s.id === 'done-1').length === 1 && doneRow.confidence === 'high' && doneRow.source !== 'manual');
+
+  const stale = suggestArchives({
+    entries: [{ id: 'plain', line: '一条普通结论' }],
+    manual: [{ id: 'not-exist', why: 'x' }, { id: '', why: 'y' }, null],
+  });
+  check('常驻层里没有的 id / 空 id / null 都跳过', stale.suggestions.length === 0);
+
+  const noWhy = suggestArchives({ entries, manual: [{ id: 'keep-1' }] });
+  check('没写 why 时给一句默认理由', noWhy.suggestions[0].reasons[0].length > 0);
+}
+
+section('readManualCandidates：坏文件不炸面板');
+{
+  const dir = mkdtempSync(path.join(tmpdir(), 'mem-manual-'));
+  const file = path.join(dir, MANUAL_CANDIDATES_FILE);
+  check('文件不存在 → 空列表、无错误', (() => {
+    const r = readManualCandidates(dir);
+    return r.candidates.length === 0 && !r.error;
+  })());
+  writeFileSync(file, JSON.stringify([{ id: 'a', why: '理由' }, { id: '  ' }, 'x']));
+  check('只收 { id 非空 }、去空白', (() => {
+    const r = readManualCandidates(dir);
+    return r.candidates.length === 1 && r.candidates[0].id === 'a' && r.candidates[0].why === '理由';
+  })());
+  writeFileSync(file, '{ 坏 json');
+  const bad = readManualCandidates(dir);
+  check('坏 JSON → 空列表 + 一句错误（面板显示但不 500）', bad.candidates.length === 0 && /JSON/.test(bad.error || ''));
+  rmSync(dir, { recursive: true, force: true });
 }
 
 /* ------------------------------------------------------------- 汇总 */

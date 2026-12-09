@@ -647,6 +647,48 @@ window.__ModuleLoader__.load({
     const ARCHIVE_PRESET_CATEGORIES = ['已废弃', '暂时不用'];
 
     /**
+     * 复制到剪贴板。非安全上下文（`http://` 非 localhost）或没权限时**静默返回 false**，
+     * 由按钮自己把失败说出来 —— 这里不弹 alert（面板里弹原生框会卡住无头截图）。
+     */
+    const copyText = async (text) => {
+      try {
+        if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+          await navigator.clipboard.writeText(text);
+          return true;
+        }
+        const ta = document.createElement('textarea');
+        ta.value = text;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        const ok = typeof document.execCommand === 'function' ? document.execCommand('copy') : false;
+        document.body.removeChild(ta);
+        return !!ok;
+      } catch {
+        return false;
+      }
+    };
+
+    /**
+     * 「让模型补建议」的提示词（用户 2026-12-09 提的：规则会漏，手动能不能你补）。
+     *
+     * 插件自己**不调模型、不联网**（那是它全部设计前提），所以这里只负责把"要模型做的事"
+     * 写成一段可粘贴的话；模型按它写 `<库根>/.archive-candidates.json`，面板读那个文件进候选。
+     * 关键纪律写进提示词：**只写候选、不动库**，等用户勾选。
+     */
+    const promptForModel = (root) => {
+      const dir = String(root || '').replace(/[\\/]+$/, '');
+      const file = `${dir}\\.archive-candidates.json`;
+      return [
+        `帮我整理记忆库：读 ${dir} 下「已在用」的条目，挑出该归档的`,
+        '（已被取代 / 时点快照已过期 / 问题已修或项目已落地 / 离线才需要的参照实现），',
+        `把 id 和一句话理由写进 ${file}，格式 [{"id":"...","why":"..."}]。`,
+        '不要直接归档，也不要动其它文件 —— 我只在侧边栏里勾选确认。',
+      ].join('');
+    };
+
+    /**
      * 归档层的**分类 → 主题行 → 条目**三层（用户 2026-09-23 定，2026-09-29 简化成一级主题）：
      *
      *   已归档 → 「已蒸馏 / 已废弃 / 暂时不用 / 你自建的」→ 主题行（点开才见条目）→ 条目
@@ -910,6 +952,8 @@ window.__ModuleLoader__.load({
        */
       const [suggestPicked, setSuggestPicked] = useState(null);
       const [suggestCategory, setSuggestCategory] = useState(null);
+      /** 「让模型补建议」按钮的反馈（`''` = 没点过；`'copied'` / `'failed'`）。 */
+      const [suggestPromptMsg, setSuggestPromptMsg] = useState('');
       /** 批量归类的行内输入（`{ value }`，null = 没打开）。 */
       const [batchTopic, setBatchTopic] = useState(null);
       /** 归档确认里选的分类（默认「已废弃」，可改成「暂时不用」或自己写）。 */
@@ -1997,8 +2041,12 @@ window.__ModuleLoader__.load({
        */
       const suggestionData = state && state.archiveSuggestions ? state.archiveSuggestions : null;
       const suggestList = suggestionData && Array.isArray(suggestionData.suggestions) ? suggestionData.suggestions : [];
-      const suggestBlock = suggestList.length
-        ? (() => {
+      // 什么时候出现：有候选，或者超预算（这时候"没有候选"本身就是要告诉人的事）。
+      // 预算正常又没候选 → 整块不出现，不占视觉位置。
+      const suggestVisible = suggestList.length > 0 || (Number(budget) > 0 && Number(bytes) > Number(budget));
+      const suggestBlock = !suggestVisible
+        ? null
+        : (() => {
             // `null` = 还没动过 → 用宿主判的默认（高置信勾上、中置信不勾）；`{}` = 用户点了全不选。
             const picks =
               suggestPicked === null
@@ -2015,50 +2063,62 @@ window.__ModuleLoader__.load({
             const catTally = suggestionData && suggestionData.totals && suggestionData.totals.category;
             const defaultCat = ARCHIVE_PRESET_CATEGORIES.concat('已蒸馏').includes(catTally) ? catTally : '已蒸馏';
             const catNow = ARCHIVE_PRESET_CATEGORIES.concat('已蒸馏').includes(suggestCategory) ? suggestCategory : defaultCat;
+            const promptText = promptForModel((state && state.root) || '');
             return h(
               'div',
               { className: 'dsh-memory-delta-suggest' },
               h(
                 'div',
                 { className: 'dsh-memory-delta-suggest-title' },
-                `建议归档 ${suggestList.length} 条（勾了 ${pickedIds.length} 条，预计省 ${savedBytes} 字节` +
-                  (budget > 0 ? `；注入将从 ${bytes} 降到约 ${afterBytes} / ${budget}` : '') +
-                  '）',
+                suggestList.length
+                  ? `建议归档 ${suggestList.length} 条（勾了 ${pickedIds.length} 条，预计省 ${savedBytes} 字节` +
+                      (budget > 0 ? `；注入将从 ${bytes} 降到约 ${afterBytes} / ${budget}` : '') +
+                      '）'
+                  : '建议归档：今天没有命中的候选',
               ),
+              suggestionData && suggestionData.manualError
+                ? h('div', { className: 'dsh-memory-delta-warn' }, suggestionData.manualError)
+                : null,
               h(
                 'div',
                 { className: 'dsh-memory-delta-dim' },
-                '判据都是确定性的：复核期已过、首行写着“已…”（事情已收尾）、像时点快照的数字。高置信的默认勾上 —— 你可以点掉不认同的，再按下面那个按钮一次归档。',
+                suggestList.length
+                  ? '判据都是确定性的：复核期已过、首行写着“已…”（事情已收尾）、像时点快照的数字。高置信的默认勾上 —— 你可以点掉不认同的，再按下面那个按钮一次归档。'
+                  : '规则只认确定性信号（复核期、首行写“已…”、带时点的数字），今天没有命中 —— 这不等于库里没有该退场的条目。可以「重新扫描」重算，或点「让模型补建议」复制一段提示词发给我：我写一个候选文件，你勾选后才归档。',
               ),
               h(
                 'div',
                 { className: 'dsh-memory-delta-suggest-tools' },
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'dsh-memory-delta-mini',
-                    onClick: (ev) => {
-                      stop(ev);
-                      const all = {};
-                      for (const s of suggestList) all[s.id] = true;
-                      setSuggestPicked(all);
-                    },
-                  },
-                  '全选',
-                ),
-                h(
-                  'button',
-                  {
-                    type: 'button',
-                    className: 'dsh-memory-delta-mini',
-                    onClick: (ev) => {
-                      stop(ev);
-                      setSuggestPicked({});
-                    },
-                  },
-                  '全不选',
-                ),
+                suggestList.length
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-memory-delta-mini',
+                        onClick: (ev) => {
+                          stop(ev);
+                          const all = {};
+                          for (const s of suggestList) all[s.id] = true;
+                          setSuggestPicked(all);
+                        },
+                      },
+                      '全选',
+                    )
+                  : null,
+                suggestList.length
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-memory-delta-mini',
+                        onClick: (ev) => {
+                          stop(ev);
+                          setSuggestPicked({});
+                        },
+                      },
+                      '全不选',
+                    )
+                  : null,
                 h(
                   'button',
                   {
@@ -2078,32 +2138,63 @@ window.__ModuleLoader__.load({
                   {
                     type: 'button',
                     className: 'dsh-memory-delta-mini',
-                    disabled: pickedIds.length === 0 || pendingId === '__batch__',
                     onClick: (ev) => {
                       stop(ev);
-                      if (pickedIds.length) runBatch('archive', pickedIds, { category: catNow });
+                      copyText(promptText).then((ok) => setSuggestPromptMsg(ok ? 'copied' : 'failed'));
                     },
+                    title: '规则会漏（语义判断判不出来）—— 复制一段提示词发我，我写候选文件、你勾选后才归档',
                   },
-                  `归档选中 ${pickedIds.length} 条`,
+                  suggestPromptMsg === 'copied' ? '已复制 ✓' : '让模型补建议',
                 ),
-                h('span', { className: 'dsh-memory-delta-dim' }, '归到'),
-                h(
-                  'select',
-                  {
-                    className: 'dsh-memory-delta-mini',
-                    value: catNow,
-                    onChange: (ev) => setSuggestCategory((ev && ev.target ? ev.target.value : '') || null),
-                    title: '这些条目归档后进哪一层（条目行上随时能改）',
-                  },
-                  ['已蒸馏', '已废弃', '暂时不用'].map((label) =>
-                    h('option', { key: label, value: label }, label),
-                  ),
-                ),
+                suggestPromptMsg === 'failed'
+                  ? h(
+                      'textarea',
+                      {
+                        className: 'dsh-memory-delta-mini',
+                        rows: 3,
+                        readOnly: true,
+                        value: promptText,
+                        onFocus: (ev) => ev && ev.target && ev.target.select && ev.target.select(),
+                        title: '浏览器不允许写剪贴板，请手动全选复制这段',
+                      },
+                    )
+                  : null,
+                suggestList.length
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-memory-delta-mini',
+                        disabled: pickedIds.length === 0 || pendingId === '__batch__',
+                        onClick: (ev) => {
+                          stop(ev);
+                          if (pickedIds.length) runBatch('archive', pickedIds, { category: catNow });
+                        },
+                      },
+                      `归档选中 ${pickedIds.length} 条`,
+                    )
+                  : null,
+                suggestList.length ? h('span', { className: 'dsh-memory-delta-dim' }, '归到') : null,
+                suggestList.length
+                  ? h(
+                      'select',
+                      {
+                        className: 'dsh-memory-delta-mini',
+                        value: catNow,
+                        onChange: (ev) => setSuggestCategory((ev && ev.target ? ev.target.value : '') || null),
+                        title: '这些条目归档后进哪一层（条目行上随时能改）',
+                      },
+                      ['已蒸馏', '已废弃', '暂时不用'].map((label) =>
+                        h('option', { key: label, value: label }, label),
+                      ),
+                    )
+                  : null,
               ),
-              h(
-                'div',
-                { className: 'dsh-memory-delta-suggest-list' },
-                suggestList.map((s) =>
+              suggestList.length
+                ? h(
+                    'div',
+                    { className: 'dsh-memory-delta-suggest-list' },
+                    suggestList.map((s) =>
                   h(
                     'label',
                     {
@@ -2125,7 +2216,11 @@ window.__ModuleLoader__.load({
                       },
                     }),
                     h('span', { className: 'dsh-memory-delta-suggest-line' }, s.line || s.id),
-                    h('span', { className: 'dsh-memory-delta-tag' }, s.confidence === 'high' ? '高置信' : '中置信'),
+                    h(
+                      'span',
+                      { className: 'dsh-memory-delta-tag' },
+                      s.confidence === 'high' ? '高置信' : s.source === 'manual' ? '模型标记' : '中置信',
+                    ),
                     s.category
                       ? h('span', { className: 'dsh-memory-delta-tag' }, `→ ${s.category}`)
                       : null,
@@ -2136,15 +2231,17 @@ window.__ModuleLoader__.load({
                     ),
                   ),
                 ),
-              ),
-              h(
-                'div',
-                { className: 'dsh-memory-delta-dim' },
-                '归档不会丢：条目进 archive/，mem recall 与面板搜索照样搜得到；想捞回来用 mem restore <id>。',
-              ),
+              )
+                : null,
+              suggestList.length
+                ? h(
+                    'div',
+                    { className: 'dsh-memory-delta-dim' },
+                    '归档不会丢：条目进 archive/，mem recall 与面板搜索照样搜得到；想捞回来用 mem restore <id>。',
+                  )
+                : null,
             );
-          })()
-        : null;
+        })();
 
       const dueList = Array.isArray(state.due) ? state.due : [];
       const dueBlock = section(

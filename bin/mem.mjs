@@ -22,7 +22,7 @@ import { collectDue, duePhrase } from '../src/due.mjs';
 import { LAYER_WEIGHT, MAX_LINE_HITS, findMatches, rankDocs } from '../src/search.mjs';
 import { suggestArchives } from '../src/suggest.mjs';
 
-const VERSION = '1.3.6';
+const VERSION = '1.3.7';
 const CONFIG_FILE = 'memory.config.json';
 const TYPES = ['fact', 'decision'];
 const STATUSES = ['active', 'superseded', 'expired'];

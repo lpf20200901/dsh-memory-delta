@@ -29,7 +29,32 @@ import path from 'node:path';
 
 import { CONFIG_FILE, applyBatch, archiveEntry, categoryOf, demoteEntry, ensureLayout, firstLine, injectPayload, promoteEntry, readAll, readEntryFile, removeEntry, renameEntry, renameTopic, resolveBudget, restoreEntry, searchLibrary, setArchiveCategory, setTopicEntry, today } from '../bin/mem.mjs';
 import { collectDue } from './due.mjs';
-import { suggestArchives } from './suggest.mjs';
+import { suggestArchives, MANUAL_CANDIDATES_FILE } from './suggest.mjs';
+
+/**
+ * 读 `<库根>/.archive-candidates.json`（模型/人补的归档候选）。
+ *
+ * 坏了就当场丢掉并返回 `{ candidates: [], error }` —— 一个手写坏文件不该让整个面板 500。
+ * 只认 `[{ id, why }]` 形状；`id` 不在常驻层的由 `suggestArchives` 静默跳过。
+ */
+export function readManualCandidates(root) {
+  const file = path.join(String(root || ''), MANUAL_CANDIDATES_FILE);
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return { candidates: [] };
+  }
+  try {
+    const parsed = JSON.parse(text);
+    const candidates = (Array.isArray(parsed) ? parsed : [])
+      .filter((c) => c && typeof c.id === 'string' && c.id.trim())
+      .map((c) => ({ id: c.id.trim(), why: typeof c.why === 'string' ? c.why : '' }));
+    return { candidates };
+  } catch (err) {
+    return { candidates: [], error: `${MANUAL_CANDIDATES_FILE} 不是合法 JSON：${err && err.message ? err.message : String(err)}` };
+  }
+}
 
 /** 状态路由：exact 匹配。（包名是 dsh-memory-delta，路由跟着包名走） */
 export const MEMORY_ROUTE_PATH = '/dsh-memory-delta/state';
@@ -355,7 +380,16 @@ export function buildMemoryState(L, opts = {}) {
     // 归档层：只带首行 + 文件路径（面板要能列出它们、点「取回」）
     // 建议归档：**纯计算**，只读上面的注入载荷 + 预算，不额外碰磁盘。
     // 面板把它渲染成"勾选 → 归档选中"，走的是既有的 `op:'batch', action:'archive'`。
-    archiveSuggestions: suggestArchives({ entries: allEntries, bytes: payload.bytes, budget }),
+    archiveSuggestions: (() => {
+      const manual = readManualCandidates(L.root);
+      const auto = suggestArchives({
+        entries: allEntries,
+        bytes: payload.bytes,
+        budget,
+        manual: manual.candidates,
+      });
+      return manual.error ? { ...auto, manualError: manual.error } : auto;
+    })(),
     archive: archiveEntriesOf(L)
       .slice(0, Number.isFinite(opts.archiveLimit) ? opts.archiveLimit : PANEL_ARCHIVE_LIMIT)
       .map((e) =>
