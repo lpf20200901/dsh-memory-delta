@@ -1,8 +1,8 @@
 {
   "schema": "product-flow/v0",
   "project": "dsh-memory-delta",
-  "root": "D:\\idea2023\\ai\\dsh-memory-delta",
-  "current": "v1.3.7",
+  "root": "D:\\\\idea2023\\\\ai\\\\dsh-memory-delta",
+  "current": "v1.3.8",
   "stage": "release",
   "stages": [
     "propose",
@@ -30,30 +30,40 @@
       "missing": []
     },
     "release": {
-      "passed": true,
-      "missing": []
+      "passed": false,
+      "missing": [
+        "GitHub Release",
+        "Gitee Release",
+        "npm 1.3.8",
+        "市场条目 tarball 抬到 1.3.8"
+      ]
     }
   },
   "history": [
     {
       "version": "v1.3.4",
       "stage": "released",
-      "note": "四渠道已发布（GitHub/Gitee/npm/市场待合并），无 01（流程之前），05-复盘.md 已补写"
+      "note": "四渠道已发（GitHub/Gitee/npm/市场待合并）"
     },
     {
       "version": "v1.3.5",
       "stage": "released",
-      "note": "四渠道已发：GitHub/Gitee Release + npm 1.3.5 + 市场 PR #21506 + 推荐目录 PR #1334（两个 PR 待合并）。建议归档功能 1328 断言全绿、真机验证通过"
+      "note": "四渠道已发：GitHub/Gitee Release + npm 1.3.5 + 市场 PR #21506 + 推荐目录 PR（两 PR 待合并）；建议归档功能 1328 断言全绿"
     },
     {
       "version": "v1.3.6",
-      "stage": "release",
-      "note": "9a85a02 / tag v1.3.6 / tgz 214,265 字节 sha256 1f8c22ca；市场分支已推 fork，等 Release、npm、Gitee、市场 PR"
+      "stage": "released",
+      "note": "tag v1.3.6 / tgz 214,265 字节；四渠道由 v1.3.7 一并覆盖"
     },
     {
       "version": "v1.3.7",
       "stage": "released",
-      "note": "四渠道已发：GitHub/Gitee Release + npm 1.3.7（带 provenance）+ 市场 PR #21732 / 推荐目录 PR #1334 抬到 1.3.7（待合并）"
+      "note": "四渠道已发：GitHub/Gitee Release + npm 1.3.7（带 provenance）+ 市场 PR #21925 / 推荐目录 PR #1334 抬到 1.3.7（待合并）"
+    },
+    {
+      "version": "v1.3.8",
+      "stage": "release",
+      "note": "缺陷修复：建议归档空态不再整块消失；1,212 断言全绿；tgz 224,153 字节，待建两个 Release"
     }
   ],
   "updatedAt": "2026-12-09"
