@@ -2041,9 +2041,9 @@ window.__ModuleLoader__.load({
        */
       const suggestionData = state && state.archiveSuggestions ? state.archiveSuggestions : null;
       const suggestList = suggestionData && Array.isArray(suggestionData.suggestions) ? suggestionData.suggestions : [];
-      // 什么时候出现：有候选，或者超预算（这时候"没有候选"本身就是要告诉人的事）。
-      // 预算正常又没候选 → 整块不出现，不占视觉位置。
-      const suggestVisible = suggestList.length > 0 || (Number(budget) > 0 && Number(bytes) > Number(budget));
+      // 出现条件：**始终出现**（2026-12-09 用户反馈改）。空态本身要讲清"为什么空 + 还能做什么"
+      //（重新扫描 / 让模型写候选），否则面板看起来像这块功能没了。
+      const suggestVisible = true;
       const suggestBlock = !suggestVisible
         ? null
         : (() => {

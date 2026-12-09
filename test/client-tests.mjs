@@ -2373,6 +2373,30 @@ section('组件：建议归档区（勾选 / 默认高置信 / 分类下拉）')
   globalThis.fetch = originalFetch;
 }
 
+section('组件：建议归档空态仍然出现（2026-12-09 反馈）');
+{
+  const originalFetch = globalThis.fetch;
+  const emptySuggest = {
+    ...SAMPLE,
+    bytes: 4960,
+    archiveSuggestions: {
+      overBudget: false,
+      bytes: 4960,
+      budget: 5000,
+      suggestions: [],
+      totals: { count: 0, high: 0, checked: 0, savedBytes: 0, category: '已蒸馏', categories: [{ label: '已蒸馏', count: 0 }, { label: '已废弃', count: 0 }, { label: '暂时不用', count: 0 }] },
+    },
+  };
+  globalThis.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(emptySuggest) });
+  const mounted = mountPanel({ scope: { sessionId: 's1', cwd: 'D:\\proj' } });
+  await flush();
+  const text = allText(mounted.tree());
+  check('空态也有「建议归档」标题（不再整块消失）', text.includes('建议归档'), text.slice(0, 240));
+  check('空态说清"没有命中"而不是消失', /没有命中的候选/.test(text), text.slice(0, 400));
+  check('空态仍给「让模型补建议」入口', text.includes('让模型补建议'), text.slice(0, 500));
+  globalThis.fetch = originalFetch;
+}
+
 section('组件：状态行标出归档条数');
 {
   const originalFetch = globalThis.fetch;
