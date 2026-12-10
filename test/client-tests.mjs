@@ -2562,6 +2562,81 @@ section('组件：scope 里没有 cwd（从响应反推 workspace）');
   globalThis.fetch = originalFetch;
 }
 
+/* ------------------------- 组件：模型建议的主题（用户主动触发 + 逐条确认） */
+
+section('组件：模型建议的主题');
+{
+  const calls = [];
+  const originalFetch = globalThis.fetch;
+  // 模拟宿主过滤后的数据：只留"与现状不同"的那条（宿主负责过滤，客户端只负责渲染）
+  const withSug = {
+    ...SAMPLE,
+    topicSuggestions: [{ id: 'dec-b', topic: '记忆机制本身', why: '讲的是记忆写入规则' }],
+  };
+  globalThis.fetch = (url, options) => {
+    if (url === '/dsh-memory-delta/action') calls.push(JSON.parse(options.body ?? '{}'));
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(withSug) });
+  };
+  const mounted = mountPanel({ scope: { sessionId: 's1', cwd: 'D:\\proj' } });
+  await flush();
+
+  // 两个分组头（已在用 / 待你确认）各有一个「让模型归类」
+  const tools = findAllByClass(mounted.tree(), 'dsh-memory-delta-section-tools');
+  check('「已在用」「待你确认」分组头各给一个「让模型归类」', tools.length === 2, String(tools.length));
+  check(
+    '按钮文案与提示都写明"会花 token、由人触发"',
+    tools.every((t) => allText(t).includes('让模型归类')) &&
+      tools.every((t) => String((findAllByClass(t, 'dsh-memory-delta-mini')[0] ?? {}).props?.title ?? '').includes('token')),
+    JSON.stringify(tools.map((t) => allText(t))),
+  );
+
+  // 建议行：落在对应条目下，点一下 = op:topic
+  const text = allText(mounted.tree());
+  check('建议行的文案是「模型建议：」', text.includes('模型建议'), text.slice(0, 300));
+  check('建议带主题名', text.includes('记忆机制本身'), text.slice(0, 300));
+  check('没有建议的条目不会凭空多出一行', text.split('模型建议：').length - 1 === 1, String(text.split('模型建议：').length - 1));
+
+  const sugBtn = findAllByClass(mounted.tree(), 'is-suggest')[0];
+  check('建议行给了一个可点的主题按钮', Boolean(sugBtn), JSON.stringify((mounted.tree().kids ?? []).length));
+  if (sugBtn) sugBtn.props.onClick({ stopPropagation() {} });
+  await flush();
+  const call = calls.find((b) => b.op === 'topic');
+  check('点建议 = 既有 op:topic（带 id + 主题，一条一条确认）', call?.id === 'dec-b' && call?.topic === '记忆机制本身', JSON.stringify(calls));
+
+  // 点「让模型归类」：浏览器不给剪贴板时退回只读 textarea（提示词里要指向建议文件）
+  const classifyBtn = findAllByClass(mounted.tree(), 'dsh-memory-delta-mini').filter(
+    (n) => n.type === 'button' && allText(n).includes('让模型归类'),
+  )[0];
+  let threw = null;
+  try {
+    classifyBtn.props.onClick({ stopPropagation() {} });
+    await flush();
+  } catch (error) {
+    threw = error;
+  }
+  check('点「让模型归类」不抛异常', threw === null, threw ? String(threw.message) : '');
+  const ta = findAllByClass(mounted.tree(), 'dsh-memory-delta-mini').find((n) => n.type === 'textarea');
+  check(
+    '剪贴板不可用时退回只读 textarea（提示词指向 .topic-candidates.json 且只写建议）',
+    Boolean(ta) && String(ta.props?.value ?? '').includes('.topic-candidates.json') && String(ta.props?.value ?? '').includes('不要改条目'),
+    ta ? String(ta.props?.value ?? '').slice(0, 160) : 'no textarea',
+  );
+
+  // 两个分组头**各存各的反馈**：点一个不该把另一个也点亮（用户 2026-12-10 报的联动）
+  const taCount = () => findAllByClass(mounted.tree(), 'dsh-memory-delta-mini').filter((n) => n.type === 'textarea').length;
+  check('只有点过的那个分组头出回退 textarea（不联动）', taCount() === 1, String(taCount()));
+  const toolsAfter = findAllByClass(mounted.tree(), 'dsh-memory-delta-section-tools');
+  findAllByClass(toolsAfter[1], 'dsh-memory-delta-mini').find((n) => n.type === 'button').props.onClick({ stopPropagation() {} });
+  await flush();
+  check('两个分组头都点过 → 各一个 textarea（两份状态互不影响）', taCount() === 2, String(taCount()));
+
+  // 刷新：反馈必须复位，否则「已复制 ✓」会一直挂着、也没法再点一次复制
+  findAllByClass(mounted.tree(), 'dsh-memory-delta-btn')[0].props.onClick({});
+  await flush();
+  check('刷新后复制反馈复位（textarea 不残留）', taCount() === 0, String(taCount()));
+  globalThis.fetch = originalFetch;
+}
+
 /* --------------------------------------------------------------- 汇总 */
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

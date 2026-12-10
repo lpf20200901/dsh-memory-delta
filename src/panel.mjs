@@ -29,13 +29,14 @@ import path from 'node:path';
 
 import { CONFIG_FILE, applyBatch, archiveEntry, categoryOf, demoteEntry, ensureLayout, firstLine, injectPayload, promoteEntry, readAll, readEntryFile, removeEntry, renameEntry, renameTopic, resolveBudget, restoreEntry, searchLibrary, setArchiveCategory, setTopicEntry, today } from '../bin/mem.mjs';
 import { collectDue } from './due.mjs';
-import { suggestArchives, MANUAL_CANDIDATES_FILE } from './suggest.mjs';
+import { suggestArchives, MANUAL_CANDIDATES_FILE, TOPIC_CANDIDATES_FILE, normalizeTopicCandidates } from './suggest.mjs';
 
 /**
  * 读 `<库根>/.archive-candidates.json`（模型/人补的归档候选）。
  *
  * 坏了就当场丢掉并返回 `{ candidates: [], error }` —— 一个手写坏文件不该让整个面板 500。
- * 只认 `[{ id, why }]` 形状；`id` 不在常驻层的由 `suggestArchives` 静默跳过。
+ * 只认 `[{ id, why, category? }]` 形状；`category` 由 `suggestArchives` 校验（不在三种分类里就退回默认）；
+ * `id` 不在常驻层的由 `suggestArchives` 静默跳过。
  */
 export function readManualCandidates(root) {
   const file = path.join(String(root || ''), MANUAL_CANDIDATES_FILE);
@@ -49,10 +50,38 @@ export function readManualCandidates(root) {
     const parsed = JSON.parse(text);
     const candidates = (Array.isArray(parsed) ? parsed : [])
       .filter((c) => c && typeof c.id === 'string' && c.id.trim())
-      .map((c) => ({ id: c.id.trim(), why: typeof c.why === 'string' ? c.why : '' }));
+      .map((c) => ({
+        id: c.id.trim(),
+        why: typeof c.why === 'string' ? c.why : '',
+        category: typeof c.category === 'string' ? c.category.trim() : '',
+      }));
     return { candidates };
   } catch (err) {
     return { candidates: [], error: `${MANUAL_CANDIDATES_FILE} 不是合法 JSON：${err && err.message ? err.message : String(err)}` };
+  }
+}
+
+/**
+ * 读 `<库根>/.topic-candidates.json`（模型建议的主题）。
+ *
+ * 与 `readManualCandidates` 同样的纪律：坏了就当场丢掉并返回 `{ candidates: [], error }`，
+ * 一个手写坏文件不该让整个面板 500。形状校验交给 `normalizeTopicCandidates`（纯函数、可单测）。
+ *
+ * @param {string} root 记忆库根目录
+ * @returns {{candidates: Array<{id: string, topic: string, why: string}>, error?: string}}
+ */
+export function readTopicCandidates(root) {
+  const file = path.join(String(root || ''), TOPIC_CANDIDATES_FILE);
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return { candidates: [] };
+  }
+  try {
+    return { candidates: normalizeTopicCandidates(JSON.parse(text)) };
+  } catch (err) {
+    return { candidates: [], error: `${TOPIC_CANDIDATES_FILE} 不是合法 JSON：${err && err.message ? err.message : String(err)}` };
   }
 }
 
@@ -89,6 +118,9 @@ export const PANEL_ENTRY_LIMIT = 200;
 
 /** 收件箱候选在状态里最多带几条（只带首行，足够"提示还有这些"。 */
 export const PANEL_INBOX_LIMIT = 50;
+
+/** 「模型建议的主题」一次最多带几条 —— 与归档建议同理，面板一屏放不下更多。 */
+export const PANEL_TOPIC_LIMIT = 60;
 
 /** 全局规范在面板里只带前多少行 —— 它是"看一眼"用的，整篇塞进 state 既没必要也白占带宽。 */
 export const GLOBAL_PREVIEW_LINES = 40;
@@ -282,6 +314,8 @@ function emptyState(root, scope, budget, workspace = null) {
     global: null,
     workspaceRules: [],
     archive: [],
+    // 模型建议的主题（`{id, topic, why}`）：空态也要有这个字段，客户端才不用分支处理
+    topicSuggestions: [],
     counts: { active: 0, facts: 0, decisions: 0, inbox: 0, archive: 0, due: 0 },
   };
 }
@@ -322,6 +356,19 @@ export function buildMemoryState(L, opts = {}) {
     archive: countMd(L.archive),
     due: due.length,
   };
+
+  // 模型建议的主题：只保留"条目还在、且建议与现状不同"的 ——
+  // 用户点一下应用后，那条建议自然从列表里消失（不用客户端再记"我处理过了"）。
+  const topicFile = readTopicCandidates(L.root);
+  const topicSugs = topicFile.candidates
+    .filter((s) => {
+      const active = allEntries.find((e) => e.id === s.id);
+      const cand = active ? null : inboxEntries.find((e) => String(e.id) === s.id);
+      const current = active ? active.topic : cand && cand.data && cand.data.topic;
+      if (!active && !cand) return false;
+      return String(current ?? '') !== s.topic;
+    })
+    .slice(0, PANEL_TOPIC_LIMIT);
 
   return {
     root: L.root,
@@ -390,6 +437,9 @@ export function buildMemoryState(L, opts = {}) {
       });
       return manual.error ? { ...auto, manualError: manual.error } : auto;
     })(),
+    // 模型建议的主题（用户主动触发：复制提示词 → 模型写 `.topic-candidates.json` → 这里读出来）
+    topicSuggestions: topicSugs,
+    ...(topicFile.error ? { topicSuggestionsError: topicFile.error } : {}),
     archive: archiveEntriesOf(L)
       .slice(0, Number.isFinite(opts.archiveLimit) ? opts.archiveLimit : PANEL_ARCHIVE_LIMIT)
       .map((e) =>

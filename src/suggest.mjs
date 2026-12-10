@@ -157,6 +157,48 @@ const safeMatch = (rule, entry) => {
 export const MANUAL_CANDIDATES_FILE = '.archive-candidates.json';
 
 /**
+ * 「模型建议的主题」放这里（库根、不进注入）。
+ *
+ * 与 `MANUAL_CANDIDATES_FILE` 是**两条平行通道**：归档候选和主题归类是两件事，
+ * 合用一个文件会让"我建议归档"与"我建议归类"在同一处排队，模型写一次就覆盖另一类。
+ *
+ * ⚠️ 归类**不做自动规则**（用户 2026-12-10 拍板：模型判断要花 token，由用户主动触发），
+ * 这个文件只由人点「让模型归类」后、模型响应那段提示词时写。
+ */
+export const TOPIC_CANDIDATES_FILE = '.topic-candidates.json';
+
+/** 建议主题名的长度上限（字）。面板一行放得下、也逼着模型别写成长句。 */
+export const TOPIC_CAP = 24;
+
+/**
+ * 清洗 `.topic-candidates.json` 的内容（纯函数，不碰磁盘）。
+ *
+ * 只认 `[{ id, topic, why }]`：
+ *   · `id` / `topic` 必须是非空字符串，缺一个就丢（没有主题的建议等于没建议）；
+ *   · `topic` 超长按 `TOPIC_CAP` 截断（模型偶尔会写一句解释进来）；
+ *   · 同一个 id 只留**第一条**（后写的当作笔误，不覆盖先给的）。
+ * 一条坏数据不该让整块建议消失，也不该让面板 500。
+ */
+export function normalizeTopicCandidates(parsed) {
+  const list = Array.isArray(parsed) ? parsed : [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    if (!raw || typeof raw.id !== 'string' || !raw.id.trim()) continue;
+    if (typeof raw.topic !== 'string' || !raw.topic.trim()) continue;
+    const id = raw.id.trim();
+    if (seen.has(id)) continue;
+    seen.add(id);
+    out.push({
+      id,
+      topic: raw.topic.trim().slice(0, TOPIC_CAP),
+      why: typeof raw.why === 'string' ? raw.why.trim() : '',
+    });
+  }
+  return out;
+}
+
+/**
  * 生成归档建议。
  *
  * `manual` 是**模型或人另写**的候选（`<库根>/.archive-candidates.json`），用来补规则判不出来的语义判断
@@ -209,6 +251,9 @@ export function suggestArchives(input = {}) {
     const entry = entries.find((e) => e && e.id === id);
     if (!entry) continue; // 条目已不在常驻层（被归档/改名）→ 静默跳过，别列一条点不动的
     const why = typeof raw?.why === 'string' && raw.why.trim() ? raw.why.trim() : '模型/人工补充的候选';
+    // 建议里可以带归档类型（2026-12-10 用户要的：让模型顺手给出该退到哪一档）。
+    // 只认现有三种分类，写了别的/不写都退回默认 —— 面板的"归到哪"下拉仍然是最终决定权。
+    const category = CATEGORY_LABELS.includes(raw?.category) ? raw.category : CATEGORY_FALLBACK;
     seen.add(id);
     suggestions.push({
       id,
@@ -219,10 +264,10 @@ export function suggestArchives(input = {}) {
       bytes: entryBytes(entry),
       confidence: 'medium',
       reasons: [why],
-      hits: [{ id: 'manual', confidence: 'medium', category: CATEGORY_FALLBACK }],
+      hits: [{ id: 'manual', confidence: 'medium', category }],
       checked: false,
       source: 'manual',
-      category: CATEGORY_FALLBACK,
+      category,
     });
   }
 

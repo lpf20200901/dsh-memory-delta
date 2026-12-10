@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 import { KEY_CAP, LINE_CAP } from '../src/planner.mjs';
-import { SUGGEST_LIMIT, SUGGEST_RULES, entryBytes, suggestArchives, MANUAL_CANDIDATES_FILE } from '../src/suggest.mjs';
-import { readManualCandidates } from '../src/panel.mjs';
+import { SUGGEST_LIMIT, SUGGEST_RULES, entryBytes, suggestArchives, MANUAL_CANDIDATES_FILE, TOPIC_CANDIDATES_FILE, TOPIC_CAP, normalizeTopicCandidates } from '../src/suggest.mjs';
+import { readManualCandidates, readTopicCandidates } from '../src/panel.mjs';
 
 let pass = 0;
 let fail = 0;
@@ -201,6 +201,22 @@ section('手动候选（模型/人写的 .archive-candidates.json）');
   check('手动候选也带分类（默认已蒸馏）', manual && manual.category === '已蒸馏');
   check('手动候选的字节数与规则建议同源', manual && manual.bytes > 0);
 
+  // 2026-12-10：模型建议里可以带归档类型（面板的下拉仍是最终决定）
+  // 用一条规则命不中的普通条目，避免撞"规则优先"那条纪律
+  const plainEntries = [{ id: 'plain-cat', line: '一条普通结论' }];
+  const typed = suggestArchives({ entries: plainEntries, manual: [{ id: 'plain-cat', why: 'x', category: '暂时不用' }] });
+  check('手动候选写了合法分类 → 照用（暂时不用）', typed.suggestions[0].category === '暂时不用', typed.suggestions[0].category);
+  check('手动候选的分类也进 hits（行上的 → 标签与默认分类同源）', typed.suggestions[0].hits[0].category === '暂时不用');
+  const bogus = suggestArchives({ entries: plainEntries, manual: [{ id: 'plain-cat', why: 'x', category: '乱填的' }] });
+  check('写了不认识的分类 → 退回默认已蒸馏（不原样显示）', bogus.suggestions[0].category === '已蒸馏', bogus.suggestions[0].category);
+  const noCat = suggestArchives({ entries: plainEntries, manual: [{ id: 'plain-cat', why: 'x' }] });
+  check('没写分类 → 已蒸馏（老文件兼容）', noCat.suggestions[0].category === '已蒸馏');
+
+  // 提示词必须把三种分类写给模型（否则它又只能猜）
+  const promptSrc = readFileSync(path.join(here, '..', 'client', 'client.js'), 'utf8');
+  check('「让模型补建议」提示词带上三种归档分类', ['已蒸馏', '已废弃', '暂时不用'].every((c) => promptSrc.includes(c)) && promptSrc.includes('category 只能填这三种之一'), '');
+  check('提示词示例的格式含 category 字段', promptSrc.includes('"category":"已蒸馏"'), '');
+
   const overlap = suggestArchives({
     entries,
     manual: [{ id: 'done-1', why: '重复' }],
@@ -231,10 +247,82 @@ section('readManualCandidates：坏文件不炸面板');
     const r = readManualCandidates(dir);
     return r.candidates.length === 1 && r.candidates[0].id === 'a' && r.candidates[0].why === '理由';
   })());
+  writeFileSync(file, JSON.stringify([{ id: 'a', why: '理由', category: ' 已废弃 ' }, { id: 'b', why: 'x', category: 42 }]));
+  check('category 去空白带出；不是字符串就当没写', (() => {
+    const r = readManualCandidates(dir);
+    return r.candidates[0].category === '已废弃' && r.candidates[1].category === '';
+  })(), JSON.stringify(readManualCandidates(dir).candidates));
   writeFileSync(file, '{ 坏 json');
   const bad = readManualCandidates(dir);
   check('坏 JSON → 空列表 + 一句错误（面板显示但不 500）', bad.candidates.length === 0 && /JSON/.test(bad.error || ''));
   rmSync(dir, { recursive: true, force: true });
+}
+
+/* ------------------------------------------------- 模型建议的主题（2026-12-10） */
+section('normalizeTopicCandidates：只收 {id, topic}、去重、超长截断');
+{
+  const ok = normalizeTopicCandidates([
+    { id: 'a', topic: '环境与沙箱', why: '讲的是本机环境' },
+    { id: '  b  ', topic: '  面板  ', why: '  面板改造  ' },
+  ]);
+  check('合法两条都收，id/topic/why 去空白', ok.length === 2 && ok[0].id === 'a' && ok[1].id === 'b' && ok[1].topic === '面板' && ok[1].why === '面板改造');
+
+  const dirty = normalizeTopicCandidates([
+    null,
+    'str',
+    { id: '' },
+    { id: 'x' }, // 没 topic
+    { id: 'y', topic: '   ' },
+    { id: 'ok', topic: '流程与复盘' },
+  ]);
+  check('缺 id / 缺 topic / 非对象都丢掉', dirty.length === 1 && dirty[0].id === 'ok', JSON.stringify(dirty));
+  check('非数组 → 空列表', normalizeTopicCandidates('nope').length === 0 && normalizeTopicCandidates(undefined).length === 0);
+
+  const dup = normalizeTopicCandidates([
+    { id: 'd', topic: '甲' },
+    { id: 'd', topic: '乙' },
+  ]);
+  check('同一 id 只留第一条（后写的当笔误）', dup.length === 1 && dup[0].topic === '甲', JSON.stringify(dup));
+
+  const long = normalizeTopicCandidates([{ id: 'l', topic: '字'.repeat(TOPIC_CAP + 10) }]);
+  check(`topic 超长截到 ${TOPIC_CAP} 字`, long[0].topic.length === TOPIC_CAP && long[0].topic === '字'.repeat(TOPIC_CAP));
+  check('没写 why 时给空串（不写 undefined）', long[0].why === '');
+}
+
+section('readTopicCandidates：坏文件不炸面板');
+{
+  const dir = mkdtempSync(path.join(tmpdir(), 'mem-topic-'));
+  const file = path.join(dir, TOPIC_CANDIDATES_FILE);
+  check('文件名是 .topic-candidates.json', TOPIC_CANDIDATES_FILE === '.topic-candidates.json');
+  check('文件不存在 → 空列表、无错误', (() => {
+    const r = readTopicCandidates(dir);
+    return r.candidates.length === 0 && !r.error;
+  })());
+  writeFileSync(file, JSON.stringify([{ id: 'a', topic: '环境与沙箱', why: 'x' }, { id: 'b' }]));
+  check('读到合法建议、丢掉缺 topic 的', (() => {
+    const r = readTopicCandidates(dir);
+    return r.candidates.length === 1 && r.candidates[0].id === 'a' && r.candidates[0].topic === '环境与沙箱';
+  })());
+  writeFileSync(file, '[{ 坏 json');
+  const bad = readTopicCandidates(dir);
+  check('坏 JSON → 空列表 + 一句错误', bad.candidates.length === 0 && /JSON/.test(bad.error || ''));
+  rmSync(dir, { recursive: true, force: true });
+}
+
+section('接线：归类建议进 state、客户端渲染「让模型归类」');
+{
+  const panel = readFileSync(path.join(here, '..', 'src', 'panel.mjs'), 'utf8');
+  check('panel.mjs 引了 readTopicCandidates/normalize', panel.includes('readTopicCandidates') && panel.includes('normalizeTopicCandidates'));
+  check('buildMemoryState 返回 topicSuggestions', /topicSuggestions:\s*topicSugs/.test(panel));
+  check('与现状相同的建议被过滤（应用后自然消失）', panel.includes("String(current ?? '') !== s.topic"));
+  check('坏文件错误也回给客户端', panel.includes('topicSuggestionsError: topicFile.error'));
+  const client = readFileSync(path.join(here, '..', 'client', 'client.js'), 'utf8');
+  check('客户端读 state.topicSuggestions', client.includes('state.topicSuggestions'));
+  check('分组头有「让模型归类」', client.includes("'让模型归类'"));
+  check('提示词指向 .topic-candidates.json', client.includes('.topic-candidates.json'));
+  check('提示词写明"只写建议、不改条目"', client.includes('只写这一个文件，不要改条目'));
+  check('应用走既有 op:topic（不新开写库路径）', client.includes('doTopic(e.id, s.topic)'));
+  check('建议行只有「点一下应用」一个入口', client.includes('模型建议：') && client.includes('suggestionRow'));
 }
 
 /* ------------------------------------------------------------- 汇总 */

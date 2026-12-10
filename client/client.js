@@ -127,6 +127,23 @@ window.__ModuleLoader__.load({
   align-items: center;
   gap: 6px;
 }
+/* 分组头右侧的小工具（「让模型归类」）：分组头本身很满，工具单独一列、靠右 */
+.dsh-memory-delta-section-tools {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 0 0 auto;
+  margin-left: auto;
+}
+/* 条目行下的「模型建议：主题」 —— 一行、低调，点主题就是应用 */
+.dsh-memory-delta-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px;
+  margin-top: 3px;
+  font-size: 11px;
+}
 .dsh-memory-delta-toggle {
   display: flex;
   align-items: center;
@@ -676,6 +693,9 @@ window.__ModuleLoader__.load({
      * 插件自己**不调模型、不联网**（那是它全部设计前提），所以这里只负责把"要模型做的事"
      * 写成一段可粘贴的话；模型按它写 `<库根>/.archive-candidates.json`，面板读那个文件进候选。
      * 关键纪律写进提示词：**只写候选、不动库**，等用户勾选。
+     *
+     * 2026-12-10 用户追问："建议归档下模型建议按钮补充上建议归档类型了没" —— 加了 `category`，
+     * 让模型顺手说清该退到哪一档（面板的下拉仍是最终决定，模型写错/不写都退回默认）。
      */
     const promptForModel = (root) => {
       const dir = String(root || '').replace(/[\\/]+$/, '');
@@ -683,9 +703,30 @@ window.__ModuleLoader__.load({
       return [
         `帮我整理记忆库：读 ${dir} 下「已在用」的条目，挑出该归档的`,
         '（已被取代 / 时点快照已过期 / 问题已修或项目已落地 / 离线才需要的参照实现），',
-        `把 id 和一句话理由写进 ${file}，格式 [{"id":"...","why":"..."}]。`,
+        `把 id、一句话理由和归档类型写进 ${file}，格式 [{"id":"...","why":"...","category":"已蒸馏"}]。`,
+        'category 只能填这三种之一：已蒸馏（被取代/已落地）、已废弃（过期/不再成立）、暂时不用（离线才需要）；',
+        '拿不准就留空。',
         '不要直接归档，也不要动其它文件 —— 我只在侧边栏里勾选确认。',
       ].join('');
+    };
+
+    /**
+     * 「让模型归类」的提示词（用户 2026-12-10 拍板：**用户主动触发**，不自动跑）。
+     *
+     * 为什么由人点而不是插件自动跑：归类要模型读懂语义，花 token；插件自己不调模型，
+     * 面板只在人点按钮时复制这段提示词 —— 发不发、什么时候发，由人决定。
+     * 模型写完 `.topic-candidates.json`，面板把它渲染成条目行下的「建议：主题」，**一条一条确认**。
+     * 关键纪律与归档那条一致：**只写建议、不改条目**。
+     */
+    const classifyPrompt = (root) => {
+      const dir = String(root || '').replace(/[\\/]+$/, '');
+      return [
+        `帮我给记忆库做主题归类：库根 ${dir}。`,
+        `1. 读 ${dir}\\facts\\*.md 与 ${dir}\\decisions\\*.md 的 frontmatter（id、topic、type）和正文首行；inbox\\*.md 的候选也一起看。`,
+        '2. 给没有主题、或主题跟内容对不上的条目起一个短名：优先复用已有的主题（不超过 12 个字），确实都不合适才新建。',
+        `3. 把结果写成 ${dir}\\.topic-candidates.json，格式 [{"id":"...","topic":"...","why":"一句话理由"}]。只写这一个文件，不要改条目。`,
+        '4. 写完回一句"已写入 N 条建议"，我会在面板里逐条确认。',
+      ].join('\n');
     };
 
     /**
@@ -741,8 +782,9 @@ window.__ModuleLoader__.load({
      * @param {object} spec `{ key, title, slug, count, hint, open, onToggle, className, titleAttr }`
      *   `slug` 是磁盘上的文件夹名（facts / decisions / inbox）；没有对应目录的分组传 null。
      *   `titleAttr` 是 hover 提示（归档层的主题行用它补全 `分类 › 主题`，而标题本身只显示主题名）。
+     * @param {Array|null} [headTools] 分组头右侧的小工具（如「让模型归类」），不参与折叠开关。
      */
-    function section(spec, children) {
+    function section(spec, children, headTools = null) {
       const { key, title, slug, count, hint, open, onToggle, className, titleAttr } = spec;
       return h(
         'div',
@@ -765,6 +807,9 @@ window.__ModuleLoader__.load({
             hint ? h('span', { className: 'dsh-memory-delta-dim dsh-memory-delta-section-hint' }, hint) : null,
             h('span', { className: 'dsh-memory-delta-count' }, String(count)),
           ),
+          headTools && headTools.length
+            ? h('div', { className: 'dsh-memory-delta-section-tools' }, headTools.filter(Boolean))
+            : null,
         ),
         open ? h('div', { className: 'dsh-memory-delta-body' }, children) : null,
       );
@@ -840,6 +885,8 @@ window.__ModuleLoader__.load({
           : null,
         // **只显示文件名**，完整路径放在 title（hover）—— 见 baseName 的注释（截图隐私 + 去噪）
         file ? h('div', { className: 'dsh-memory-delta-file', title: file }, baseName(file)) : null,
+        // 模型建议的主题（由 `groupedBody` 的调用方塞进来 —— 它要能调 `doTopic`，那在父组件里）
+        opts.suggestionRow || null,
         opts.extraRow || null,
       );
     }
@@ -874,6 +921,9 @@ window.__ModuleLoader__.load({
               }
               // 分类下拉每次都回到"建议的默认值"（用户改过的那次选择不跨刷新保留）。
               setSuggestCategory(null);
+              // 复制反馈是一次性的：刷新后回到按钮原样（否则「已复制 ✓」会一直挂着、刷新也不复原）。
+              setSuggestPromptMsg('');
+              setTopicPromptMsgs({});
               // 反推修正：宿主回的 workspace 才是权威（scope 里可能压根没有 cwd）。
               // 只在**真的变了**的时候才 set，否则每次挂载都会因为 workspace 变化多打一次请求。
               if (!ws && typeof data.workspace === 'string' && data.workspace) {
@@ -952,8 +1002,13 @@ window.__ModuleLoader__.load({
        */
       const [suggestPicked, setSuggestPicked] = useState(null);
       const [suggestCategory, setSuggestCategory] = useState(null);
-      /** 「让模型补建议」按钮的反馈（`''` = 没点过；`'copied'` / `'failed'`）。 */
+      /** 「让模型补建议」按钮的反馈（`''` = 没点过；`'copied'` / `'failed'`；刷新即复位）。 */
       const [suggestPromptMsg, setSuggestPromptMsg] = useState('');
+      /**
+       * 「让模型归类」按钮的反馈，**按分组存**（`{ standing: 'copied' }`）。
+       * ⚠️ 曾经是一整个字符串 —— 两个分组头共用，点一个另一个也显示「已复制 ✓」（用户 2026-12-10 报）。
+       */
+      const [topicPromptMsgs, setTopicPromptMsgs] = useState({});
       /** 批量归类的行内输入（`{ value }`，null = 没打开）。 */
       const [batchTopic, setBatchTopic] = useState(null);
       /** 归档确认里选的分类（默认「已废弃」，可改成「暂时不用」或自己写）。 */
@@ -2043,6 +2098,18 @@ window.__ModuleLoader__.load({
       const suggestList = suggestionData && Array.isArray(suggestionData.suggestions) ? suggestionData.suggestions : [];
       // 出现条件：**始终出现**（2026-12-09 用户反馈改）。空态本身要讲清"为什么空 + 还能做什么"
       //（重新扫描 / 让模型写候选），否则面板看起来像这块功能没了。
+      /**
+       * 复制 + 反馈：成功显示 2 秒再复位 —— 让人看出"这次点了有反应"，又不会让「已复制 ✓」常驻
+       * （常驻时用户会以为按钮坏了、也没法再点一次复制，用户 2026-12-10 报）。
+       * 失败**不**自动复位：那个只读 textarea 得留着让人手动复制。
+       */
+      const flashCopy = (text, onMsg) => {
+        copyText(text).then((ok) => {
+          onMsg(ok ? 'copied' : 'failed');
+          if (ok) setTimeout(() => onMsg(''), 2000);
+        });
+      };
+
       const suggestVisible = true;
       const suggestBlock = !suggestVisible
         ? null
@@ -2140,7 +2207,7 @@ window.__ModuleLoader__.load({
                     className: 'dsh-memory-delta-mini',
                     onClick: (ev) => {
                       stop(ev);
-                      copyText(promptText).then((ok) => setSuggestPromptMsg(ok ? 'copied' : 'failed'));
+                      flashCopy(promptText, setSuggestPromptMsg);
                     },
                     title: '规则会漏（语义判断判不出来）—— 复制一段提示词发我，我写候选文件、你勾选后才归档',
                   },
@@ -2627,6 +2694,80 @@ window.__ModuleLoader__.load({
        * 于是界面上"只有类型看得出分组"（用户 2026-09-22 反馈的就是这个）。
        * 现在**每个阶段都照维度分组**，一致性优先；单组时那个头也顺带说明"这一组是什么"。
        */
+      /**
+       * 模型建议的主题（`.topic-candidates.json`）—— **只给建议，点一下才应用**。
+       *
+       * 一条一个按钮、不做批量：用户要的就是"一条一条确认"（2026-12-10）。
+       * 应用走既有的 `op:'topic'`（`doTopic`），不新开写库路径；应用后下一次刷新里
+       * 宿主就会把"与现状相同"的建议过滤掉，行下那一条自然消失。
+       */
+      const topicSuggestionOf = (id) => {
+        const list = state && Array.isArray(state.topicSuggestions) ? state.topicSuggestions : [];
+        return list.find((s) => s && s.id === id) || null;
+      };
+      const suggestionRowOf = (e) => {
+        const s = topicSuggestionOf(e.id);
+        if (!s || !s.topic) return null;
+        return h(
+          'div',
+          { className: 'dsh-memory-delta-suggestion', key: 'suggestion' },
+          h('span', { className: 'dsh-memory-delta-dim' }, '模型建议：'),
+          h(
+            'button',
+            {
+              type: 'button',
+              className: 'dsh-memory-delta-mini is-suggest',
+              title: s.why || '点一下按这个主题归类（只改这一条）',
+              onClick: (ev) => {
+                if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
+                doTopic(e.id, s.topic);
+              },
+            },
+            `「${s.topic}」`,
+          ),
+          s.why ? h('span', { className: 'dsh-memory-delta-dim' }, s.why) : null,
+        );
+      };
+
+      /**
+       * 「让模型归类」按钮（分组头右侧）：复制提示词 —— 归类由**人主动触发**，插件不调模型。
+       * 浏览器不给写剪贴板时退回一个只读 textarea，让人自己全选复制（与归档那条一致）。
+       * `layer` 用来**分开**两个分组头的反馈：点「已在用」那个不该把「待你确认」也点亮。
+       */
+      const classifyTools = (layer) => {
+        const msg = topicPromptMsgs[layer] || '';
+        return [
+        h(
+          'button',
+          {
+            type: 'button',
+            className: 'dsh-memory-delta-mini',
+            title: '归类要模型读懂语义、会花 token —— 复制这段提示词发给我，我写建议文件、你在条目行上逐条确认',
+            onClick: (ev) => {
+              stop(ev);
+              flashCopy(classifyPrompt((state && state.root) || ''), (m) =>
+                setTopicPromptMsgs((prev) => ({ ...prev, [layer]: m })),
+              );
+            },
+          },
+          msg === 'copied' ? '已复制 ✓' : '让模型归类',
+        ),
+        msg === 'failed'
+          ? h(
+              'textarea',
+              {
+                className: 'dsh-memory-delta-mini',
+                rows: 2,
+                readOnly: true,
+                value: classifyPrompt((state && state.root) || ''),
+                onFocus: (ev) => ev && ev.target && ev.target.select && ev.target.select(),
+                title: '浏览器不允许写剪贴板，请手动全选复制这段',
+              },
+            )
+          : null,
+        ];
+      };
+
       const groupedBody = (list, dimension, layer) => {
         const groups = subGroups(list, dimension, layer);
         const rowOf = (e) =>
@@ -2634,6 +2775,7 @@ window.__ModuleLoader__.load({
             showType: dimension !== 'type',
             showTopic: dimension !== 'topic',
             actions: actionsFor(layer, e),
+            suggestionRow: suggestionRowOf(e),
             extraRow: confirmRow(e) || renameRow(e) || topicRow(e) || categoryRow(e),
             // 勾选：三个阶段都能选，批量条按"选中的条目属于哪个阶段"决定按钮可用性
             select: { checked: isSelected(e.id), onToggle: () => toggleSelected(e.id) },
@@ -2854,6 +2996,7 @@ window.__ModuleLoader__.load({
                   ),
                 ],
           ),
+        classifyTools('standing'),
       );
 
       const inbox = Array.isArray(state.inbox) ? state.inbox : [];
@@ -2881,6 +3024,7 @@ window.__ModuleLoader__.load({
               )
             : [groupedBody(inbox, groupBy, 'inbox'), omissionFor('inbox')].filter(Boolean),
         ],
+        classifyTools('inbox'),
       );
 
       /* 归档层：以前只显示一个条数，现在**把条目列出来** —— 否则「取回」没有入口，
