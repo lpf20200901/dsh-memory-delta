@@ -3,7 +3,7 @@
   "project": "dsh-memory-delta",
   "root": "D:\\\\idea2023\\\\ai\\\\dsh-memory-delta",
   "current": "v1.3.8",
-  "stage": "release",
+  "stage": "retro",
   "stages": [
     "propose",
     "design",
@@ -32,6 +32,15 @@
     "release": {
       "passed": true,
       "missing": []
+    },
+    "retro": {
+      "passed": false,
+      "missing": [
+        "01-变更说明.md",
+        "02-设计与决策.md",
+        "03-测试与验收.md",
+        "04-发布记录.md"
+      ]
     }
   },
   "history": [
@@ -59,7 +68,12 @@
       "version": "v1.3.8",
       "stage": "released",
       "note": "四渠道已发：GitHub/Gitee Release + npm 1.3.8（provenance，gitHead 11852a2）+ 市场 PR #21925 / 推荐目录 PR #1334 抬到 1.3.8（待合并）；tgz 224,155 字节"
+    },
+    {
+      "version": "v1.3.6",
+      "stage": "retro",
+      "note": "05-复盘 已写（结论：转维持）。本版未建 releases 目录，判据基准=发布说明 + 今日对 tag 9a85a02 的真机复跑（mem stats 在真实库上 ¥6757/5000 超 1757 字节、43 条常驻）；无外部输入，市场条目只钉了 1 天"
     }
   ],
-  "updatedAt": "2026-12-09"
+  "updatedAt": "2026-12-14"
 }
