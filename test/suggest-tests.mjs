@@ -309,6 +309,24 @@ section('readTopicCandidates：坏文件不炸面板');
   rmSync(dir, { recursive: true, force: true });
 }
 
+section('超预算：规则没命中时也给出可退场清单');
+{
+  const entries = [
+    { id: 'a', key: 'a', type: 'fact', line: '沙箱后端不可用时用完全权限跑命令', date: '2026-12-01' },
+    { id: 'b', key: 'b', type: 'fact', line: 'PowerShell 5.1 默认按 GBK 读无 BOM 文件', date: '2026-12-01' },
+  ];
+  const over = suggestArchives({ entries, bytes: 6000, budget: 5000 });
+  check('超预算时把没命中的常驻条目补成候选', over.suggestions.length === 2);
+  check('补进来的默认不勾', over.suggestions.every((s) => s.checked === false));
+  check('来源标成 over-budget', over.suggestions.every((s) => s.source === 'over-budget'));
+  check('分类落到「暂时不用」', over.suggestions.every((s) => s.category === '暂时不用'));
+  check('overBudget 标记为 true', over.overBudget === true);
+  const under = suggestArchives({ entries, bytes: 100, budget: 5000 });
+  check('没超预算时不硬补候选', under.suggestions.length === 0 && under.overBudget === false);
+  const mixed = suggestArchives({ entries: [{ id: 'c', key: 'c', type: 'fact', line: '这件事已修复', date: null }], bytes: 6000, budget: 5000 });
+  check('规则命中与超预算补齐不重复', mixed.suggestions.length === 1 && mixed.suggestions[0].source !== 'over-budget');
+}
+
 section('接线：归类建议进 state、客户端渲染「让模型归类」');
 {
   const panel = readFileSync(path.join(here, '..', 'src', 'panel.mjs'), 'utf8');

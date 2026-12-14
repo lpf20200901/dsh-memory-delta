@@ -271,6 +271,33 @@ export function suggestArchives(input = {}) {
     });
   }
 
+  // 超预算：规则一条都没命中时，人仍然需要一份"可退场清单"。
+  // 2026-12-14 真实库实测：42 条常驻、超 1652 字节，三条规则全没命中 → 面板只剩"今天没有候选"，
+  // 而预算确实超着。这里把没被上面挑中的常驻条目全部列成 medium 候选（默认不勾，人自己挑），
+  // 预算没超时**不加**（否则等于每轮都劝人归档）。
+  if (budget > 0 && bytes > budget) {
+    const rest = entries
+      .filter((e) => e && typeof e.id === 'string' && e.id && !seen.has(e.id))
+      .sort((a, b) => entryBytes(b) - entryBytes(a));
+    for (const [index, entry] of rest.entries()) {
+      seen.add(entry.id);
+      suggestions.push({
+        id: entry.id,
+        key: entry.key ?? null,
+        type: entry.type,
+        line: String(entry.line ?? ''),
+        date: entry.date ?? null,
+        bytes: entryBytes(entry),
+        confidence: 'medium',
+        reasons: [`预算超了 ${bytes - budget} 字节：按占用从大到小排第 ${index + 1}，挑不常用的退场`],
+        hits: [{ id: 'over-budget', confidence: 'medium', category: '暂时不用' }],
+        checked: false,
+        source: 'over-budget',
+        category: '暂时不用',
+      });
+    }
+  }
+
   // 高置信在前；同置信度按"省得多"排（先腾出预算）
   suggestions.sort((a, b) => {
     if (a.confidence !== b.confidence) return a.confidence === 'high' ? -1 : 1;
