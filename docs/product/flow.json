@@ -2,7 +2,7 @@
   "schema": "product-flow/v0",
   "project": "dsh-memory-delta",
   "root": "D:\\\\idea2023\\\\ai\\\\dsh-memory-delta",
-  "current": "v1.3.8",
+  "current": "v1.4.0",
   "stage": "retro",
   "stages": [
     "propose",
@@ -73,6 +73,11 @@
       "version": "v1.3.6",
       "stage": "retro",
       "note": "05-复盘 已写（结论：转维持）。本版未建 releases 目录，判据基准=发布说明 + 今日对 tag 9a85a02 的真机复跑（mem stats 在真实库上 ¥6757/5000 超 1757 字节、43 条常驻）；无外部输入，市场条目只钉了 1 天"
+    },
+    {
+      "version": "v1.4.0",
+      "stage": "retro",
+      "note": "05-复盘 已写（结论：维持，暂定，2026-12-17 复核）。本版仍缺 01~04，判据=发布说明 + 本机复跑 1405 断言；4 天 2 个日快照：取件 19、npm 周 1244、star 3、市场 pin 已到 v1.4.0；0 外部输入；Release 早于 tag 10 分 29 秒（mem --version 是补提交）"
     }
   ],
   "updatedAt": "2026-12-14"
