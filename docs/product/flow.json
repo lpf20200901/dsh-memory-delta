@@ -2,8 +2,8 @@
   "schema": "product-flow/v0",
   "project": "dsh-memory-delta",
   "root": "D:\\\\idea2023\\\\ai\\\\dsh-memory-delta",
-  "current": "v1.4.1",
-  "stage": "retro",
+  "current": "v1.5.0",
+  "stage": "release",
   "stages": [
     "propose",
     "design",
@@ -31,15 +31,14 @@
     },
     "release": {
       "passed": true,
-      "missing": []
+      "missing": [],
+      "note": "2026-12-18 v1.5.0：tag 与 tgz 已推；GitHub Release / Gitee / npm / 市场条目 PR 待走"
     },
     "retro": {
       "passed": false,
       "missing": [
-        "01-变更说明.md",
-        "02-设计与决策.md",
-        "03-测试与验收.md",
-        "04-发布记录.md"
+        "04-发布记录.md",
+        "05-复盘.md"
       ]
     }
   },
@@ -83,6 +82,11 @@
       "version": "v1.4.1",
       "stage": "release",
       "note": "补记：宿主 peer 范围改成只声明下界 >=0.1.7-rc.1、不设上限；12-14 已发（GitHub Release 2026-12-14T07:18:27Z / npm 1.4.1）；发版时漏改 flow.json，12-18 补"
+    },
+    {
+      "version": "v1.5.0",
+      "stage": "release",
+      "note": "建议归档默认收起 + 每行「暂不归档」/「恢复已忽略」+ hover 看全名 + 插件信息卡；1416 断言全绿"
     }
   ],
   "updatedAt": "2026-12-18"

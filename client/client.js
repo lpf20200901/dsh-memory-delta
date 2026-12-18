@@ -47,7 +47,7 @@ window.__ModuleLoader__.load({
     // version 必须与 package.json 一致 —— client-tests 有断言钉住。
     const PLUGIN_INFO = {
       name: 'dsh-memory-delta',
-      version: '1.4.2',
+      version: '1.5.0',
       github: 'lpf20200901/dsh-memory-delta',
       slogan: '跨会话记忆：模型只写候选，你点头才常驻 · 欢迎 Star ⭐',
     };
