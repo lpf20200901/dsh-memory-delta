@@ -3371,12 +3371,12 @@ window.__ModuleLoader__.load({
           { id: 'dsh-memory-delta-category-options' },
           CATEGORY_OPTIONS.map((c) => h('option', { key: c, value: c })),
         ),
-        pluginInfoCard(props && props.openSettings),
         actionError ? h('div', { className: 'dsh-memory-delta-note' }, actionError) : null,
         notice ? h('div', { className: 'dsh-memory-delta-note dsh-memory-delta-ok' }, notice) : null,
         // 有搜索词时**只显示结果**（否则一屏里两套列表，谁也看不清）
         // 分组顺序 = 流程顺序：待你确认 → 已在用（含全局规范）→ 已归档（待复核是跨阶段提醒，放最前）
         searching_ ? searchBlock : [dueBlock, inboxBlock, standing, archiveBlock],
+        pluginInfoCard(props && props.openSettings),
       );
     }
 
