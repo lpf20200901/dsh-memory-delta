@@ -43,6 +43,15 @@ window.__ModuleLoader__.load({
     const PLUGIN_ID = 'dsh-memory-delta';
     const STYLE_ID = 'dsh-memory-delta/memory-tab.css';
 
+    // 「插件信息」卡（学 dsh-context）：插件名/版本、GitHub 仓库、插件设置入口。
+    // version 必须与 package.json 一致 —— client-tests 有断言钉住。
+    const PLUGIN_INFO = {
+      name: 'dsh-memory-delta',
+      version: '1.4.2',
+      github: 'lpf20200901/dsh-memory-delta',
+      slogan: '跨会话记忆：模型只写候选，你点头才常驻 · 欢迎 Star ⭐',
+    };
+
     /* ------------------------------------------------------------ 样式 */
 
     const CSS = `
@@ -500,6 +509,16 @@ window.__ModuleLoader__.load({
   font-family: var(--dsw-font-family-mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
   font-size: 11px;
 }
+.dsh-memory-delta-info{margin-top:6px;border:1px solid var(--dsw-alias-border-l2, rgba(128,128,128,.35));border-radius:10px;background:var(--dsw-alias-bg-layer-1, rgba(128,128,128,.06));padding:9px 11px}
+.dsh-memory-delta-info-head{display:flex;align-items:baseline;justify-content:space-between;gap:10px;flex-wrap:wrap;margin-bottom:4px}
+.dsh-memory-delta-info-title{font-weight:600}
+.dsh-memory-delta-info-slogan{color:var(--dsw-alias-brand-primary,#4da3ff);font-size:12px;text-decoration:none}
+.dsh-memory-delta-info-slogan:hover{text-decoration:underline}
+.dsh-memory-delta-info-row{display:flex;align-items:baseline;gap:10px;padding:2px 0;color:inherit;text-decoration:none;cursor:pointer;background:transparent;border:0;font:inherit;text-align:left}
+.dsh-memory-delta-info-row:hover .dsh-memory-delta-info-value{text-decoration:underline}
+.dsh-memory-delta-info-label{width:64px;flex:none;opacity:.65}
+.dsh-memory-delta-info-value{word-break:break-all}
+.dsh-memory-delta-info-btn{width:100%}
 `;
 
     /** 样式只注入一次（宿主也可能加载多个 dsh-memory-delta 实例，靠 STYLE_ID 去重）。 */
@@ -892,6 +911,33 @@ window.__ModuleLoader__.load({
     }
 
     /* ------------------------------------------------------------ 页签组件 */
+
+    function pluginInfoCard(onOpen) {
+      var repo = 'https://github.com/' + PLUGIN_INFO.github;
+      var row = function (key, label, value, href, title) {
+        return h('a', {
+          key: key, className: 'dsh-memory-delta-info-row', href: href, target: '_blank', rel: 'noreferrer', title: title || '',
+        }, [
+          h('span', { key: 'l', className: 'dsh-memory-delta-info-label' }, label),
+          h('span', { key: 'v', className: 'dsh-memory-delta-info-value' }, value),
+        ]);
+      };
+      return h('div', { key: 'plugininfo', className: 'dsh-memory-delta-info' }, [
+        h('div', { key: 'h', className: 'dsh-memory-delta-info-head' }, [
+          h('span', { key: 't', className: 'dsh-memory-delta-info-title' }, '插件信息'),
+          h('a', { key: 's', className: 'dsh-memory-delta-info-slogan', href: repo, target: '_blank', rel: 'noreferrer' }, PLUGIN_INFO.slogan),
+        ]),
+        row('name', '插件', PLUGIN_INFO.name + ' (v' + PLUGIN_INFO.version + ')', repo + '#readme', '到 GitHub 看这个插件'),
+        row('gh', 'GitHub', PLUGIN_INFO.github, repo, PLUGIN_INFO.github),
+        h('button', {
+          key: 'set', type: 'button', className: 'dsh-memory-delta-info-row dsh-memory-delta-info-btn',
+          onClick: function () { if (typeof onOpen === 'function') onOpen(PLUGIN_INFO.name); },
+        }, [
+          h('span', { key: 'l', className: 'dsh-memory-delta-info-label' }, '插件设置'),
+          h('span', { key: 'v', className: 'dsh-memory-delta-info-value' }, '打开插件设置'),
+        ]),
+      ]);
+    }
 
     function MemoryPanel(props) {
       const scope = (props && props.scope) || {};
@@ -3325,6 +3371,7 @@ window.__ModuleLoader__.load({
           { id: 'dsh-memory-delta-category-options' },
           CATEGORY_OPTIONS.map((c) => h('option', { key: c, value: c })),
         ),
+        pluginInfoCard(props && props.openSettings),
         actionError ? h('div', { className: 'dsh-memory-delta-note' }, actionError) : null,
         notice ? h('div', { className: 'dsh-memory-delta-note dsh-memory-delta-ok' }, notice) : null,
         // 有搜索词时**只显示结果**（否则一屏里两套列表，谁也看不清）
@@ -3372,6 +3419,13 @@ window.__ModuleLoader__.load({
     function registerMemoryTab(owner, sidebar) {
       // 面板只用到这一个服务（`hostCtx.betterSidebar.openFile`），别把整个 ctx 递进去
       const hostCtx = { betterSidebar: sidebar };
+      const openSettings = (name) => {
+        try {
+          const nav = typeof owner.get === 'function' ? owner.get('pluginNavigation') : null;
+          if (nav && typeof nav.openBundle === 'function') { nav.openBundle(name); return true; }
+        } catch (error) { /* 门面不给这个服务时静默 */ }
+        return false;
+      };
       owner.effect(() =>
         sidebar.registerTab({
           id: 'dsh-memory-delta:memory',
@@ -3384,7 +3438,7 @@ window.__ModuleLoader__.load({
           single: true,
           // 把上下文显式喂给组件：面板要调 `betterSidebar.openFile` 打开条目文件。
           // 组件本身在模块顶层定义（不能闭包到 apply 的 ctx），所以这里包一层。
-          component: (props) => h(MemoryPanel, Object.assign({}, props, { hostCtx })),
+          component: (props) => h(MemoryPanel, Object.assign({}, props, { hostCtx, openSettings })),
         }),
       );
     }

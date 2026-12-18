@@ -2637,6 +2637,17 @@ section('组件：模型建议的主题');
   globalThis.fetch = originalFetch;
 }
 
+/* --------------------------------------------------------------- 插件信息卡（学 dsh-context） */
+
+{
+  const pkg = JSON.parse(fs.readFileSync(path.join(HERE, '..', 'package.json'), 'utf8'));
+  check('插件信息卡：有标题与三行信息（插件 / GitHub / 插件设置）', CLIENT_SOURCE.includes('function pluginInfoCard(') && CLIENT_SOURCE.includes("'插件信息'") && CLIENT_SOURCE.includes("'GitHub'") && CLIENT_SOURCE.includes("'插件设置'") && CLIENT_SOURCE.includes("'打开插件设置'"));
+  check('插件信息卡：插件名与版本对得上 package.json', CLIENT_SOURCE.includes("name: 'dsh-memory-delta'") && CLIENT_SOURCE.includes("version: '" + pkg.version + "'"), '版本不同步：package.json=' + pkg.version);
+  check('插件信息卡：GitHub 仓库链接正确', CLIENT_SOURCE.includes("github: 'lpf20200901/dsh-memory-delta'") && CLIENT_SOURCE.includes("'https://github.com/' + PLUGIN_INFO.github"));
+  check('插件信息卡：设置按钮走 pluginNavigation.openBundle', CLIENT_SOURCE.includes("owner.get('pluginNavigation')") && CLIENT_SOURCE.includes('nav.openBundle(name)'));
+  check('插件信息卡：组件树里确实挂了它（带 openSettings）', CLIENT_SOURCE.includes('pluginInfoCard(props && props.openSettings)') && CLIENT_SOURCE.includes('Object.assign({}, props, { hostCtx, openSettings })'));
+}
+
 /* --------------------------------------------------------------- 汇总 */
 
 console.log(`\n${pass} 通过 / ${fail} 失败`);

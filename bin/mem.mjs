@@ -22,7 +22,7 @@ import { collectDue, duePhrase } from '../src/due.mjs';
 import { LAYER_WEIGHT, MAX_LINE_HITS, findMatches, rankDocs } from '../src/search.mjs';
 import { suggestArchives } from '../src/suggest.mjs';
 
-const VERSION = '1.4.1';
+const VERSION = '1.4.2';
 const CONFIG_FILE = 'memory.config.json';
 const TYPES = ['fact', 'decision'];
 const STATUSES = ['active', 'superseded', 'expired'];
@@ -2362,4 +2362,3 @@ function usage() {
 
 根目录解析：--root > $DSH_MEMORY_ROOT > <cwd>/memory`);
 }
-
