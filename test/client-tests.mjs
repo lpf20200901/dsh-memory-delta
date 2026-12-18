@@ -2358,6 +2358,17 @@ section('组件：建议归档区（勾选 / 默认高置信 / 分类下拉）')
   const text = allText(mounted.tree());
   check('建议区渲染出来（标题带条数）', /建议归档 2 条/.test(text), text.slice(0, 200));
   check('每条建议标出归类（→ 已蒸馏）', text.includes('→ 已蒸馏') && text.includes('→ 已废弃'), text.slice(0, 300));
+  {
+    // hover 全名（2026-12-18 用户要的）：行内文字被 CSS 省略号截短，title 要能看全
+    const tipRows = findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest-row');
+    const tip = String(tipRows[0]?.props?.title || '');
+    check('建议行 hover 的 title 第一行是完整结论', tip.split('\n')[0] === '这条已实测验证完毕', JSON.stringify(tip));
+    check('建议行 hover 的 title 还带 id / 分类 / 理由', tip.includes('id：demo-done') && tip.includes('已蒸馏') && tip.includes('首行写着“已…”'), JSON.stringify(tip));
+    const tipLine = findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest-line')[0];
+    check('结论 span 自己也有 title（省略号截短时可 hover 看全文）', String(tipLine?.props?.title) === '这条已实测验证完毕', JSON.stringify(tipLine?.props?.title));
+    const tipWhy = findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest-why')[0];
+    check('理由 span 的 title 是完整理由串', String(tipWhy?.props?.title).includes('首行写着“已…”'), JSON.stringify(tipWhy?.props?.title));
+  }
 
   const boxes = findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest-row').map((row) => row.kids.find((k) => k.type === 'input'));
   check('高置信默认勾上', boxes[0]?.props?.checked === true, JSON.stringify(boxes.map((b) => b && b.props && b.props.checked)));

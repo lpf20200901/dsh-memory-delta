@@ -2387,7 +2387,15 @@ window.__ModuleLoader__.load({
                     {
                       key: s.id,
                       className: 'dsh-memory-delta-suggest-row',
-                      title: (s.reasons || []).join('；'),
+                      // hover 显示全名：面板窄，行内文字会被 CSS 省略号截短（2026-12-18 用户要的）。
+                      // 原生 title 支持换行 —— 第一行是完整结论首行，后面是 id / key / 理由。
+                      title: [
+                        s.line || s.id,
+                        s.key && s.key !== s.id ? `key：${s.key}` : '',
+                        `id：${s.id}`,
+                        s.category ? `归档分类：${s.category}` : '',
+                        ...(Array.isArray(s.reasons) ? s.reasons : []),
+                      ].filter(Boolean).join('\n'),
                     },
                     h('input', {
                       type: 'checkbox',
@@ -2402,7 +2410,7 @@ window.__ModuleLoader__.load({
                         });
                       },
                     }),
-                    h('span', { className: 'dsh-memory-delta-suggest-line' }, s.line || s.id),
+                    h('span', { className: 'dsh-memory-delta-suggest-line', title: s.line || s.id }, s.line || s.id),
                     h(
                       'span',
                       { className: 'dsh-memory-delta-tag' },
@@ -2413,7 +2421,7 @@ window.__ModuleLoader__.load({
                       : null,
                     h(
                       'span',
-                      { className: 'dsh-memory-delta-dim dsh-memory-delta-suggest-why' },
+                      { className: 'dsh-memory-delta-dim dsh-memory-delta-suggest-why', title: (s.reasons || []).join('；') },
                       (s.reasons || [])[0] || '',
                     ),
                     h(
