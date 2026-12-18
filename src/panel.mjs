@@ -29,7 +29,7 @@ import path from 'node:path';
 
 import { CONFIG_FILE, applyBatch, archiveEntry, categoryOf, demoteEntry, ensureLayout, firstLine, injectPayload, promoteEntry, readAll, readEntryFile, removeEntry, renameEntry, renameTopic, resolveBudget, restoreEntry, searchLibrary, setArchiveCategory, setTopicEntry, today } from '../bin/mem.mjs';
 import { collectDue } from './due.mjs';
-import { suggestArchives, MANUAL_CANDIDATES_FILE, TOPIC_CANDIDATES_FILE, normalizeTopicCandidates } from './suggest.mjs';
+import { suggestArchives, MANUAL_CANDIDATES_FILE, TOPIC_CANDIDATES_FILE, DISMISSED_SUGGESTIONS_FILE, normalizeTopicCandidates, normalizeDismissedSuggestions } from './suggest.mjs';
 
 /**
  * 读 `<库根>/.archive-candidates.json`（模型/人补的归档候选）。
@@ -85,6 +85,34 @@ export function readTopicCandidates(root) {
   }
 }
 
+/**
+ * 读 `<库根>/.archive-suggestions-dismissed.json`（用户点过「暂不归档」的 id 清单）。
+ *
+ * 只挡建议区：被忽略的条目在「已在用」里照常能手动归档。文件缺省 = 没忽略过；
+ * 坏了就当空清单并带上 `error`（面板会显示一行提示，不 500、不丢建议）。
+ */
+export function readDismissedSuggestions(root) {
+  const file = path.join(String(root || ''), DISMISSED_SUGGESTIONS_FILE);
+  let text;
+  try {
+    text = fs.readFileSync(file, 'utf8');
+  } catch {
+    return { ids: [] };
+  }
+  try {
+    return { ids: normalizeDismissedSuggestions(JSON.parse(text)) };
+  } catch (err) {
+    return { ids: [], error: `${DISMISSED_SUGGESTIONS_FILE} 不是合法 JSON：${err && err.message ? err.message : String(err)}` };
+  }
+}
+
+/** 写忽略清单（「暂不归档」与「恢复」共用）。只写一个 id 数组，保留人可读的缩进。 */
+export function writeDismissedSuggestions(root, ids) {
+  const clean = normalizeDismissedSuggestions(ids);
+  fs.writeFileSync(path.join(String(root || ''), DISMISSED_SUGGESTIONS_FILE), JSON.stringify(clean, null, 2) + '\n', 'utf8');
+  return clean;
+}
+
 /** 状态路由：exact 匹配。（包名是 dsh-memory-delta，路由跟着包名走） */
 export const MEMORY_ROUTE_PATH = '/dsh-memory-delta/state';
 
@@ -96,7 +124,7 @@ export const MEMORY_ACTION_PATH = '/dsh-memory-delta/action';
  *
  * `promote` 与 `demote` 是**双向**的：候选 ⇄ 常驻。`remove` 只删候选（见 `removeEntry` 的理由）。
  */
-export const ACTION_OPS = ['promote', 'demote', 'archive', 'restore', 'remove', 'rename', 'topic', 'category', 'topic-rename', 'batch'];
+export const ACTION_OPS = ['promote', 'demote', 'archive', 'restore', 'remove', 'rename', 'topic', 'category', 'topic-rename', 'batch', 'dismiss-suggestions', 'restore-suggestions'];
 
 /**
  * 批量动作的白名单 —— 与 `applyBatch` 支持的一致。
@@ -429,13 +457,16 @@ export function buildMemoryState(L, opts = {}) {
     // 面板把它渲染成"勾选 → 归档选中"，走的是既有的 `op:'batch', action:'archive'`。
     archiveSuggestions: (() => {
       const manual = readManualCandidates(L.root);
+      const dismissed = readDismissedSuggestions(L.root);
       const auto = suggestArchives({
         entries: allEntries,
         bytes: payload.bytes,
         budget,
         manual: manual.candidates,
+        dismissed: dismissed.ids,
       });
-      return manual.error ? { ...auto, manualError: manual.error } : auto;
+      const out = manual.error ? { ...auto, manualError: manual.error } : auto;
+      return dismissed.error ? { ...out, dismissedError: dismissed.error } : out;
     })(),
     // 模型建议的主题（用户主动触发：复制提示词 → 模型写 `.topic-candidates.json` → 这里读出来）
     topicSuggestions: topicSugs,
@@ -819,8 +850,10 @@ export function createActionRoute(opts = {}) {
         }
         const L = ensureLayout(root, { create: false });
         const id = typeof body?.id === 'string' ? body.id : '';
-        // `topic-rename` 与 `batch` 不用（也不该要求）单条 id：前者按主题名，后者用 ids 数组
-        if (!id && op !== 'topic-rename' && op !== 'batch') {
+        // `topic-rename` 与 `batch` 不用（也不该要求）单条 id：前者按主题名，后者用 ids 数组；
+        // 建议区的「暂不归档 / 恢复」也一样 —— 一个用 ids 数组、一个不需要 id。
+        const usesIdList = op === 'batch' || op === 'dismiss-suggestions';
+        if (!id && op !== 'topic-rename' && !usesIdList && op !== 'restore-suggestions') {
           writeJson(res, 400, { ok: false, error: '缺少 id' });
           return;
         }
@@ -873,6 +906,24 @@ export function createActionRoute(opts = {}) {
           // 不做成"逐条 set"是怕中途漏掉一条 → 一个主题裂成两个近义主题。
           const r = renameTopic(L, body?.from, body?.to);
           writeJson(res, 200, { ok: true, op, from: r.from, to: r.to, changed: r.changed });
+          return;
+        }
+        if (op === 'dismiss-suggestions') {
+          // 「暂不归档」：只把 id 记进忽略清单 → 建议区不再列它；**不动条目本身**（仍在常驻层）。
+          const ids = Array.isArray(body?.ids) ? body.ids.filter((x) => typeof x === 'string' && x.trim()) : (id ? [id] : []);
+          if (!ids.length) {
+            writeJson(res, 400, { ok: false, error: '暂不归档需要 ids（非空字符串数组）' });
+            return;
+          }
+          const cur = readDismissedSuggestions(L.root);
+          const next = writeDismissedSuggestions(L.root, [...cur.ids, ...ids]);
+          writeJson(res, 200, { ok: true, op, count: next.length, added: next.length - cur.ids.length });
+          return;
+        }
+        if (op === 'restore-suggestions') {
+          // 清空忽略清单：所有被「暂不归档」的条目重新回到建议区。
+          const next = writeDismissedSuggestions(L.root, []);
+          writeJson(res, 200, { ok: true, op, count: next.length });
           return;
         }
         if (op === 'batch') {

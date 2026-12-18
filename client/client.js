@@ -391,6 +391,9 @@ window.__ModuleLoader__.load({
   line-height: 1.6;
 }
 .dsh-memory-delta-suggest-title { font-weight: 600; }
+.dsh-memory-delta-suggest-head { display: flex; align-items: center; gap: 6px; }
+.dsh-memory-delta-suggest-body { display: flex; flex-direction: column; gap: 4px; }
+.dsh-memory-delta-suggest-dismiss { flex: none; }
 .dsh-memory-delta-suggest-tools { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .dsh-memory-delta-suggest-list { display: flex; flex-direction: column; gap: 2px; }
 .dsh-memory-delta-suggest-row {
@@ -2156,6 +2159,37 @@ window.__ModuleLoader__.load({
         });
       };
 
+      /** 「暂不归档」：只把 id 写进忽略清单 → 建议区不再列它；**不动条目本身**（仍在常驻层）。 */
+      const dismissSuggestion = (id) => {
+        setPendingId(`suggestion:${id}`);
+        setActionError(null);
+        return callAction({ op: 'dismiss-suggestions', ids: [id] })
+          .then(() => {
+            setNotice('已暂不归档：这条不再出现在「建议归档」里（在「已在用」里照常能手动归档）');
+            load(workspace);
+          })
+          .catch((err) => {
+            setNotice(null);
+            setActionError(`暂不归档失败：${err && err.message ? err.message : String(err)}`);
+          })
+          .then(() => clearPending());
+      };
+
+      const restoreSuggestions = () => {
+        setPendingId('suggestion:restore');
+        setActionError(null);
+        return callAction({ op: 'restore-suggestions' })
+          .then(() => {
+            setNotice('已恢复：被「暂不归档」的条目重新回到建议区');
+            load(workspace);
+          })
+          .catch((err) => {
+            setNotice(null);
+            setActionError(`恢复建议失败：${err && err.message ? err.message : String(err)}`);
+          })
+          .then(() => clearPending());
+      };
+
       const suggestVisible = true;
       const suggestBlock = !suggestVisible
         ? null
@@ -2177,18 +2211,58 @@ window.__ModuleLoader__.load({
             const defaultCat = ARCHIVE_PRESET_CATEGORIES.concat('已蒸馏').includes(catTally) ? catTally : '已蒸馏';
             const catNow = ARCHIVE_PRESET_CATEGORIES.concat('已蒸馏').includes(suggestCategory) ? suggestCategory : defaultCat;
             const promptText = promptForModel((state && state.root) || '');
+            const suggestOpen = isOpen('suggest', false);
+            const dismissedCount = Number.isFinite(suggestionData && suggestionData.dismissedCount) ? suggestionData.dismissedCount : 0;
+            const suggestTitle = suggestList.length
+              ? `建议归档 ${suggestList.length} 条（勾了 ${pickedIds.length} 条，预计省 ${savedBytes} 字节` +
+                (budget > 0 ? `；注入将从 ${bytes} 降到约 ${afterBytes} / ${budget}` : '') +
+                '）'
+              : '建议归档：今天没有命中的候选' + (dismissedCount > 0 ? `（另有 ${dismissedCount} 条被「暂不归档」）` : '');
             return h(
               'div',
               { className: 'dsh-memory-delta-suggest' },
               h(
                 'div',
-                { className: 'dsh-memory-delta-suggest-title' },
-                suggestList.length
-                  ? `建议归档 ${suggestList.length} 条（勾了 ${pickedIds.length} 条，预计省 ${savedBytes} 字节` +
-                      (budget > 0 ? `；注入将从 ${bytes} 降到约 ${afterBytes} / ${budget}` : '') +
-                      '）'
-                  : '建议归档：今天没有命中的候选',
+                { className: 'dsh-memory-delta-suggest-head' },
+                h(
+                  'button',
+                  {
+                    type: 'button',
+                    className: 'dsh-memory-delta-toggle',
+                    'aria-expanded': suggestOpen ? 'true' : 'false',
+                    title: `${suggestOpen ? '收起' : '展开'}「建议归档」`,
+                    onClick: (ev) => {
+                      stop(ev);
+                      toggleSection('suggest', false);
+                    },
+                  },
+                  h('span', { className: suggestOpen ? 'dsh-memory-delta-caret is-open' : 'dsh-memory-delta-caret' }, null),
+                  h('span', { className: 'dsh-memory-delta-suggest-title' }, suggestTitle),
+                ),
+                dismissedCount > 0
+                  ? h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-memory-delta-mini',
+                        disabled: pendingId === 'suggestion:restore',
+                        title: '把点过「暂不归档」的条目重新放回建议区（不改记忆内容）',
+                        onClick: (ev) => {
+                          stop(ev);
+                          restoreSuggestions();
+                        },
+                      },
+                      `恢复已忽略的 ${dismissedCount} 条`,
+                    )
+                  : null,
               ),
+              suggestOpen
+                ? h(
+                'div',
+                { className: 'dsh-memory-delta-suggest-body' },
+              suggestionData && suggestionData.dismissedError
+                ? h('div', { className: 'dsh-memory-delta-warn' }, suggestionData.dismissedError)
+                : null,
               suggestionData && suggestionData.manualError
                 ? h('div', { className: 'dsh-memory-delta-warn' }, suggestionData.manualError)
                 : null,
@@ -2342,6 +2416,20 @@ window.__ModuleLoader__.load({
                       { className: 'dsh-memory-delta-dim dsh-memory-delta-suggest-why' },
                       (s.reasons || [])[0] || '',
                     ),
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        className: 'dsh-memory-delta-mini dsh-memory-delta-suggest-dismiss',
+                        disabled: pendingId === `suggestion:${s.id}`,
+                        title: '暂不归档：只是不在建议区出现，不影响「已在用」里手动归档',
+                        onClick: (ev) => {
+                          stop(ev);
+                          dismissSuggestion(s.id);
+                        },
+                      },
+                      pendingId === `suggestion:${s.id}` ? '处理中…' : '暂不归档',
+                    ),
                   ),
                 ),
               )
@@ -2352,6 +2440,8 @@ window.__ModuleLoader__.load({
                     { className: 'dsh-memory-delta-dim' },
                     '归档不会丢：条目进 archive/，mem recall 与面板搜索照样搜得到；想捞回来用 mem restore <id>。',
                   )
+                : null,
+                )
                 : null,
             );
         })();

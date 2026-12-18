@@ -175,6 +175,18 @@ function openArchive(mounted) {
 }
 
 /**
+ * 展开「建议归档」区（2026-12-18 起默认收起 —— 用户要的"看起来舒服点"）。
+ * 任何"要看建议行"的用例都得先点开，否则会拿到空区块。
+ */
+function openSuggest(mounted) {
+  const s = findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest')[0];
+  if (!s) throw new Error('找不到「建议归档」区');
+  const toggle = findAllByClass(s, 'dsh-memory-delta-toggle')[0];
+  if (toggle && toggle.props['aria-expanded'] === 'false') toggle.props.onClick({ stopPropagation() {}, preventDefault() {} });
+  return s;
+}
+
+/**
  * 展开归档层里的某条**主题行**。
  *
  * ⚠️ 2026-09-29 起主题行**默认收起**（用户定："点击主题打开才能看到记忆列表"）——
@@ -755,10 +767,11 @@ section('组件：正常数据');
   const carets = findAllByClass(mounted.tree(), 'dsh-memory-delta-caret');
   check('每个分组头都有自绘箭头（能看出可以展开）', carets.length >= 4, String(carets.length));
   // ⚠️ 2026-09-23 起「已归档」默认**折叠**（退场的旧结论不该把在用的条目挤下去），
-  //    所以不再是"每个箭头都 is-open" —— 改成"绝大多数展开、归档那个是收起的"。
+  //    2026-12-18 起「建议归档」也默认**折叠**（用户要"看起来舒服点"）——
+  //    所以不再是"每个箭头都 is-open" —— 改成"在用分组展开、这两个是收起的"。
   check(
-    '默认：在用的分组都展开，只有「已归档」是收起的',
-    carets.filter((c) => c.props.className.includes('is-open')).length === carets.length - 1,
+    '默认：在用的分组都展开，「建议归档」与「已归档」是收起的',
+    carets.filter((c) => c.props.className.includes('is-open')).length === carets.length - 2,
     carets.map((c) => c.props.className).join('|'),
   );
   const archiveSection = findByProp(mounted.tree(), 'key', 'stage:archive');
@@ -2341,6 +2354,7 @@ section('组件：建议归档区（勾选 / 默认高置信 / 分类下拉）')
   };
   const mounted = mountPanel({ scope: { sessionId: 's1', cwd: 'D:\\proj' }, hostCtx: { betterSidebar: fakeSidebar().service } });
   await flush();
+  openSuggest(mounted);
   const text = allText(mounted.tree());
   check('建议区渲染出来（标题带条数）', /建议归档 2 条/.test(text), text.slice(0, 200));
   check('每条建议标出归类（→ 已蒸馏）', text.includes('→ 已蒸馏') && text.includes('→ 已废弃'), text.slice(0, 300));
@@ -2373,6 +2387,62 @@ section('组件：建议归档区（勾选 / 默认高置信 / 分类下拉）')
   globalThis.fetch = originalFetch;
 }
 
+section('组件：建议归档可折叠 + 暂不归档 / 恢复（2026-12-18 用户要的）');
+{
+  const originalFetch = globalThis.fetch;
+  const calls = [];
+  const withSuggest = {
+    ...SAMPLE,
+    bytes: 4687,
+    archiveSuggestions: {
+      overBudget: false,
+      bytes: 4687,
+      budget: 5000,
+      dismissedCount: 2,
+      suggestions: [
+        { id: 'demo-done', key: 'demo-done', type: 'fact', line: '这条已实测验证完毕', date: '2026-12-07', bytes: 62, confidence: 'high', reasons: ['首行写着“已…”'], hits: [{ id: 'done-word', confidence: 'high', category: '已蒸馏' }], checked: true, category: '已蒸馏' },
+        { id: 'demo-snap', key: 'demo-snap', type: 'fact', line: '截至 12-07 有 2 条', date: '2026-12-07', bytes: 60, confidence: 'medium', reasons: ['像时点快照'], hits: [{ id: 'snapshot-word', confidence: 'medium', category: '已废弃' }], checked: false, category: '已废弃' },
+      ],
+      totals: { count: 2, high: 1, checked: 1, savedBytes: 62, category: '已蒸馏', categories: [{ label: '已蒸馏', count: 1 }, { label: '已废弃', count: 1 }, { label: '暂时不用', count: 0 }] },
+    },
+  };
+  globalThis.fetch = (url, options) => {
+    const body = options && options.body ? JSON.parse(options.body) : null;
+    calls.push({ url, body });
+    const payload = url === '/dsh-memory-delta/action'
+      ? { ok: true, op: body?.op, count: 1 }
+      : withSuggest;
+    return Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(payload) });
+  };
+  const mounted = mountPanel({ scope: { sessionId: 's1', cwd: 'D:\\proj' }, hostCtx: { betterSidebar: fakeSidebar().service } });
+  await flush();
+  const sugEl = findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest')[0];
+  const toggle = findAllByClass(sugEl, 'dsh-memory-delta-toggle')[0];
+  check('建议归档默认收起（aria-expanded=false）', Boolean(toggle) && toggle.props['aria-expanded'] === 'false');
+  check('收起时不渲染建议行', findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest-row').length === 0);
+  check('收起时标题仍带条数（不用展开就知道有多少）', allText(sugEl).includes('建议归档 2 条'));
+  check('有已忽略时显示「恢复已忽略的 2 条」', allText(sugEl).includes('恢复已忽略的 2 条'));
+  toggle.props.onClick({ stopPropagation() {}, preventDefault() {} });
+  await flush();
+  check('点标题展开，出现建议行', findAllByClass(mounted.tree(), 'dsh-memory-delta-suggest-row').length === 2);
+  const dismissBtn = findAllByClass(mounted.tree(), 'dsh-memory-delta-mini').filter((n) => n.type === 'button').find((n) => allText(n).includes('暂不归档'));
+  check('每行有「暂不归档」按钮', Boolean(dismissBtn));
+  if (dismissBtn) {
+    dismissBtn.props.onClick({ stopPropagation() {}, preventDefault() {} });
+    await flush();
+  }
+  const dismissCall = calls.find((c) => c.body && c.body.op === 'dismiss-suggestions');
+  check('点「暂不归档」发 op:dismiss-suggestions（ids 数组）', Boolean(dismissCall) && Array.isArray(dismissCall.body.ids) && dismissCall.body.ids[0] === 'demo-done', JSON.stringify(dismissCall));
+  const restoreBtn = findAllByClass(mounted.tree(), 'dsh-memory-delta-mini').filter((n) => n.type === 'button').find((n) => allText(n).includes('恢复已忽略'));
+  check('「恢复已忽略」按钮可点', Boolean(restoreBtn));
+  if (restoreBtn) {
+    restoreBtn.props.onClick({ stopPropagation() {}, preventDefault() {} });
+    await flush();
+  }
+  check('点恢复发 op:restore-suggestions', calls.some((c) => c.body && c.body.op === 'restore-suggestions'));
+  globalThis.fetch = originalFetch;
+}
+
 section('组件：建议归档空态仍然出现（2026-12-09 反馈）');
 {
   const originalFetch = globalThis.fetch;
@@ -2390,6 +2460,7 @@ section('组件：建议归档空态仍然出现（2026-12-09 反馈）');
   globalThis.fetch = () => Promise.resolve({ ok: true, status: 200, json: () => Promise.resolve(emptySuggest) });
   const mounted = mountPanel({ scope: { sessionId: 's1', cwd: 'D:\\proj' } });
   await flush();
+  openSuggest(mounted);
   const text = allText(mounted.tree());
   check('空态也有「建议归档」标题（不再整块消失）', text.includes('建议归档'), text.slice(0, 240));
   check('空态说清"没有命中"而不是消失', /没有命中的候选/.test(text), text.slice(0, 400));

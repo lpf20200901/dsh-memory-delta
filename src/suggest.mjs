@@ -157,6 +157,28 @@ const safeMatch = (rule, entry) => {
 export const MANUAL_CANDIDATES_FILE = '.archive-candidates.json';
 
 /**
+ * 「暂不归档」的忽略清单（库根、不进注入）。
+ *
+ * 只影响**建议区**：某条被标了「暂不归档」就不再被列成候选，它在「已在用」里照常能手动归档。
+ * 存 JSON 数组（id 字符串），人也能直接改。
+ */
+export const DISMISSED_SUGGESTIONS_FILE = '.archive-suggestions-dismissed.json';
+
+/** 清洗忽略清单：只认非空字符串 id、去重、去首尾空白。坏文件不该让面板 500。 */
+export function normalizeDismissedSuggestions(parsed) {
+  const list = Array.isArray(parsed) ? parsed : Array.isArray(parsed?.ids) ? parsed.ids : [];
+  const seen = new Set();
+  const out = [];
+  for (const raw of list) {
+    const id = typeof raw === 'string' ? raw.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    out.push(id);
+  }
+  return out;
+}
+
+/**
  * 「模型建议的主题」放这里（库根、不进注入）。
  *
  * 与 `MANUAL_CANDIDATES_FILE` 是**两条平行通道**：归档候选和主题归类是两件事，
@@ -207,7 +229,7 @@ export function normalizeTopicCandidates(parsed) {
  *   · 命中同一条时以规则结论为准（规则的依据写得比人话清楚）。
  *
  * @param {{entries?: Array<object>, bytes?: number, budget?: number, limit?: number,
- *   manual?: Array<{id?: string, why?: string}>}} [input]
+ *   manual?: Array<{id?: string, why?: string}>, dismissed?: Array<string>}} [input]
  *   `entries` 用 `injectPayload()` 的条目形状（`id/line/key/type/date/verifyWhen/overdueDays`）。
  * @returns {{overBudget: boolean, bytes: number, budget: number,
  *   suggestions: Array<{id:string,key:string|null,type:string,line:string,date:string|null,
@@ -219,10 +241,13 @@ export function suggestArchives(input = {}) {
   const bytes = Number.isFinite(input.bytes) ? input.bytes : 0;
   const budget = Number.isFinite(input.budget) ? input.budget : 0;
   const limit = Number.isFinite(input.limit) && input.limit > 0 ? input.limit : SUGGEST_LIMIT;
+  // 「暂不归档」只挡建议区 —— 规则 / 手动 / 超预算补齐三路都要跳过，否则换个理由它又冒出来。
+  const dismissed = new Set(normalizeDismissedSuggestions(input.dismissed));
 
   const suggestions = [];
   for (const entry of entries) {
     if (!entry || typeof entry.id !== 'string' || !entry.id) continue;
+    if (dismissed.has(entry.id)) continue;
     const hits = SUGGEST_RULES.filter((rule) => safeMatch(rule, entry));
     if (!hits.length) continue;
     const confidence = hits.some((rule) => rule.confidence === 'high') ? 'high' : 'medium';
@@ -247,7 +272,7 @@ export function suggestArchives(input = {}) {
   const seen = new Set(suggestions.map((s) => s.id));
   for (const raw of manual) {
     const id = typeof raw?.id === 'string' ? raw.id.trim() : '';
-    if (!id || seen.has(id)) continue;
+    if (!id || seen.has(id) || dismissed.has(id)) continue;
     const entry = entries.find((e) => e && e.id === id);
     if (!entry) continue; // 条目已不在常驻层（被归档/改名）→ 静默跳过，别列一条点不动的
     const why = typeof raw?.why === 'string' && raw.why.trim() ? raw.why.trim() : '模型/人工补充的候选';
@@ -277,7 +302,7 @@ export function suggestArchives(input = {}) {
   // 预算没超时**不加**（否则等于每轮都劝人归档）。
   if (budget > 0 && bytes > budget) {
     const rest = entries
-      .filter((e) => e && typeof e.id === 'string' && e.id && !seen.has(e.id))
+      .filter((e) => e && typeof e.id === 'string' && e.id && !seen.has(e.id) && !dismissed.has(e.id))
       .sort((a, b) => entryBytes(b) - entryBytes(a));
     for (const [index, entry] of rest.entries()) {
       seen.add(entry.id);
@@ -309,6 +334,7 @@ export function suggestArchives(input = {}) {
     overBudget: budget > 0 && bytes > budget,
     bytes,
     budget,
+    dismissedCount: dismissed.size,
     suggestions: suggestions.slice(0, limit),
     totals: {
       count: suggestions.length,

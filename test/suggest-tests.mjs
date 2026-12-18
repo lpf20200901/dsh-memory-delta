@@ -15,8 +15,8 @@ import { fileURLToPath } from 'node:url';
 import path from 'node:path';
 
 import { KEY_CAP, LINE_CAP } from '../src/planner.mjs';
-import { SUGGEST_LIMIT, SUGGEST_RULES, entryBytes, suggestArchives, MANUAL_CANDIDATES_FILE, TOPIC_CANDIDATES_FILE, TOPIC_CAP, normalizeTopicCandidates } from '../src/suggest.mjs';
-import { readManualCandidates, readTopicCandidates } from '../src/panel.mjs';
+import { SUGGEST_LIMIT, SUGGEST_RULES, entryBytes, suggestArchives, MANUAL_CANDIDATES_FILE, TOPIC_CANDIDATES_FILE, TOPIC_CAP, DISMISSED_SUGGESTIONS_FILE, normalizeTopicCandidates, normalizeDismissedSuggestions } from '../src/suggest.mjs';
+import { readManualCandidates, readTopicCandidates, readDismissedSuggestions, writeDismissedSuggestions } from '../src/panel.mjs';
 
 let pass = 0;
 let fail = 0;
@@ -341,6 +341,68 @@ section('接线：归类建议进 state、客户端渲染「让模型归类」')
   check('提示词写明"只写建议、不改条目"', client.includes('只写这一个文件，不要改条目'));
   check('应用走既有 op:topic（不新开写库路径）', client.includes('doTopic(e.id, s.topic)'));
   check('建议行只有「点一下应用」一个入口', client.includes('模型建议：') && client.includes('suggestionRow'));
+}
+
+section('「暂不归档」：dismissed 三路都过滤、计数如实');
+{
+  const entries = [
+    { id: 'due', line: '普通结论', verifyWhen: '2026-12-01', overdueDays: 6 },
+    { id: 'man', line: '普通结论' },
+    { id: 'other', line: '普通结论' },
+    { id: 'keep', line: '截至 1 月 快照' },
+  ];
+  const input = { entries, bytes: 9000, budget: 5000, manual: [{ id: 'man', why: '模型觉得可以退' }] };
+  const base = suggestArchives(input);
+  check('基线：规则 / 手动 / 超预算补齐 都会出现', base.suggestions.some((s) => s.id === 'due') && base.suggestions.some((s) => s.id === 'man') && base.suggestions.some((s) => s.id === 'other'));
+  check('没忽略时 dismissedCount 为 0', base.dismissedCount === 0);
+
+  const noDue = suggestArchives({ ...input, dismissed: ['due'] });
+  check('忽略规则命中的 → 摘要里没有它', !noDue.suggestions.some((s) => s.id === 'due') && noDue.dismissedCount === 1);
+  const noMan = suggestArchives({ ...input, dismissed: ['man'] });
+  check('忽略手动候选 → 手动通道也跳过它', !noMan.suggestions.some((s) => s.id === 'man'));
+  const noOther = suggestArchives({ ...input, dismissed: ['other'] });
+  check('忽略超预算补齐的 → 补齐通道也跳过它', !noOther.suggestions.some((s) => s.id === 'other'));
+  const noSnap = suggestArchives({ ...input, dismissed: ['keep'] });
+  check('忽略中置信快照 → 也不出现', !noSnap.suggestions.some((s) => s.id === 'keep'));
+  check('忽略不影响 totals.count 之外的字段口径（savedBytes 0）', suggestArchives({ ...input, dismissed: ['due', 'man', 'other', 'keep'] }).totals.count === 0);
+
+  check('normalizeDismissedSuggestions：只认字符串 id、去重、去空白', JSON.stringify(normalizeDismissedSuggestions([' a ', 'a', '', 42, null, 'b'])) === JSON.stringify(['a', 'b']));
+  check('normalizeDismissedSuggestions：{ids:[...]} 也认', JSON.stringify(normalizeDismissedSuggestions({ ids: ['x', 'x'] })) === JSON.stringify(['x']));
+  check('normalizeDismissedSuggestions：非数组 → []', normalizeDismissedSuggestions('nope').length === 0);
+}
+
+section('readDismissedSuggestions / writeDismissedSuggestions');
+{
+  const dir = mkdtempSync(path.join(tmpdir(), 'mem-dismissed-'));
+  try {
+    check('文件不存在 → 空清单、无 error', (() => { const r = readDismissedSuggestions(dir); return r.ids.length === 0 && !r.error; })());
+    const saved = writeDismissedSuggestions(dir, ['a', ' a ', 'b', 42, '']);
+    check('写的时候清洗 + 去重', JSON.stringify(saved) === JSON.stringify(['a', 'b']));
+    check('落盘的是可读 JSON（数组）', JSON.parse(readFileSync(path.join(dir, DISMISSED_SUGGESTIONS_FILE), 'utf8')).join(',') === 'a,b');
+    check('读回来一致', JSON.stringify(readDismissedSuggestions(dir).ids) === JSON.stringify(['a', 'b']));
+    writeFileSync(path.join(dir, DISMISSED_SUGGESTIONS_FILE), '{ 坏 json');
+    const bad = readDismissedSuggestions(dir);
+    check('坏文件：空清单 + error（不抛、不 500）', bad.ids.length === 0 && typeof bad.error === 'string' && bad.error.includes(DISMISSED_SUGGESTIONS_FILE));
+    const cleared = writeDismissedSuggestions(dir, []);
+    check('清空写成 []（恢复建议）', cleared.length === 0 && JSON.stringify(readDismissedSuggestions(dir).ids) === '[]');
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+}
+
+section('接线：暂不归档 / 恢复 的 state 与客户端');
+{
+  const panel = readFileSync(path.join(here, '..', 'src', 'panel.mjs'), 'utf8');
+  check('panel.mjs 读忽略清单并传给 suggestArchives', panel.includes('readDismissedSuggestions(L.root)') && panel.includes('dismissed: dismissed.ids'));
+  check('ACTION_OPS 白名单有 dismiss-suggestions / restore-suggestions', /ACTION_OPS\s*=\s*\[[^\]]*'dismiss-suggestions'/.test(panel) && /ACTION_OPS\s*=\s*\[[^\]]*'restore-suggestions'/.test(panel));
+  check('两个新 op 都不要求单条 id', panel.includes("usesIdList = op === 'batch' || op === 'dismiss-suggestions'") && panel.includes("op !== 'restore-suggestions'"));
+  check('忽略清单走独立文件（不混进候选文件）', DISMISSED_SUGGESTIONS_FILE !== MANUAL_CANDIDATES_FILE && panel.includes('DISMISSED_SUGGESTIONS_FILE'));
+  const client = readFileSync(path.join(here, '..', 'client', 'client.js'), 'utf8');
+  check('客户端有「暂不归档」按钮文案', client.includes("'暂不归档'") && client.includes('暂不归档失败'));
+  check('客户端发 op:dismiss-suggestions（ids 数组）', client.includes("op: 'dismiss-suggestions'") && client.includes("op: 'restore-suggestions'"));
+  check('建议区默认收起、可点开', client.includes("isOpen('suggest', false)") && client.includes("toggleSection('suggest', false)"));
+  check('有已忽略时的「恢复已忽略的 N 条」入口', client.includes('恢复已忽略的 ${dismissedCount} 条'));
+  check('行内按钮用 stop(ev) 防触发行 label 的 checkbox', client.includes('dismissSuggestion(s.id)') && /dismissSuggestion = \(id\)/.test(client));
 }
 
 /* ------------------------------------------------------------- 汇总 */
