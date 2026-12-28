@@ -912,6 +912,11 @@ section('侧边栏「记忆」页签：只读 JSON 路由');
   check('webServer 出现后注册了 3 条路由（状态 + 搜索 + 动作）', panelCtx.routes.length === 3, String(panelCtx.routes.length));
   const route = panelCtx.routes.find((r) => r.path === MEMORY_ROUTE_PATH) ?? panelCtx.routes[0];
   check('路由 kind 是 exact', route.kind === 'exact', String(route.kind));
+  check(
+    '三条路由都声明了宿主路由准入 auth: required',
+    panelCtx.routes.length === 3 && panelCtx.routes.every((r) => r.auth === 'required'),
+    JSON.stringify(panelCtx.routes.map((r) => r.auth)),
+  );
   check('路由路径是 /dsh-memory-delta/state', route.path === MEMORY_ROUTE_PATH && route.path === '/dsh-memory-delta/state', String(route.path));
   const searchRoute = panelCtx.routes.find((r) => r.path === MEMORY_SEARCH_PATH);
   check('第二条路由是「搜索」', searchRoute?.path === '/dsh-memory-delta/search', panelCtx.routes.map((r) => r.path).join(','));

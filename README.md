@@ -12,7 +12,7 @@ zero-dependency standalone CLI. It borrows the *spec / change / archive* discipl
 > please file issues and pull requests on GitHub.
 
 > Status: **M1–M4 done**; M3/M4 (differential injection, both tools, the distillation nudge) were
-> verified inside a real DSH session, and the later improvements are covered by 1416 assertions
+> verified inside a real DSH session, and the later improvements are covered by 1464 assertions
 > plus a real-machine preflight. See [Verification](#verification).
 >
 > **Questions?** → [FAQ](docs/faq.md) — "is the whole memory re-sent on every turn?", "what happens when a
@@ -103,6 +103,8 @@ Seven rules:
 - **Plain Markdown + frontmatter**: human-readable, diffable, reviewable, committable like code.
 
 ## Install (as a DSH plugin)
+
+> **Compatibility:** DSH >= 0.2.3 (lower bound only, no upper bound). From 0.2.3 the host enforces HTTP route admission (source check + session credential); all three routes of this plugin declare `auth: 'required'`. 0.1.7–0.2.2 are no longer claimed.
 
 ⚠️ This section is the result of real trial and error — both wrong turns below are silent failures:
 
@@ -276,7 +278,7 @@ Checked item by item inside a real DSH session:
 ## Development
 
 ```bash
-npm test        # 1416 assertions, zero dependencies
+npm test        # 1464 assertions, zero dependencies
 ```
 
 | Suite | Assertions | Covers |
@@ -287,9 +289,9 @@ npm test        # 1416 assertions, zero dependencies
 | `test/search-tests.mjs` | 56 | tokenizing / per-layer weighting / scoring / snippet selection (pure logic) |
 | `test/due-tests.mjs` | 93 | `verify_when` parsing (dates, relative phrases, prose) and due collection (pure logic) |
 | `test/session-format-tests.mjs` | 17 | **the session-format contract, checked against the kernel's own admission function** (the written source passes v4 admission, the retired `plugin` wrapper is still refused by it, all four historical read shapes are recognised, and no file hand-writes a `kind` literal outside `memorySource()`) |
-| `test/peer-range-tests.mjs` | 26 | **the peer contract: the declared host ranges must cover every kernel we claim to support** — written as one open-ended `>=<lowest supported>` (per-line `^0.x` carets make the whole 0.3 line unsatisfiable, and the 0.2.x kernel disables a mismatched row outright); semantics pin `includePrerelease: true` (what the real preflight uses), plus vendor pairings, version boundaries, and the price of an open upper bound (1.0 is accepted too). SKIPs its semantic assertions without `semver`; with `DSH_REQUIRE_SEMVER=1` a SKIP becomes a failure (used by the release checklist) |
+| `test/peer-range-tests.mjs` | 30 | **the peer contract: the declared host ranges must cover every kernel we claim to support** — written as one open-ended `>=<lowest supported>` (per-line `^0.x` carets make the whole 0.3 line unsatisfiable, and the 0.2.x kernel disables a mismatched row outright); semantics pin `includePrerelease: true` (what the real preflight uses), plus vendor pairings, version boundaries, and the price of an open upper bound (1.0 is accepted too). SKIPs its semantic assertions without `semver`; with `DSH_REQUIRE_SEMVER=1` a SKIP becomes a failure (used by the release checklist) |
 | `test/hook-tests.mjs` | 66 | plugin wiring (fake agent / decision): diff injection, when the side-car state is committed, nudge, due reminder |
-| `test/plugin-tests.mjs` | 327 | plugin integration (stubbed DSH modules, real `apply()` + both tools + all three panel routes + promote/rename/topic/batch actually writing the store + 400-vs-500 error classification + whitelist/origin checks + tool-output contract and render text) |
+| `test/plugin-tests.mjs` | 328 | plugin integration (stubbed DSH modules, real `apply()` + both tools + all three panel routes (each declaring `auth: 'required'`) + promote/rename/topic/batch actually writing the store + 400-vs-500 error classification + whitelist/origin checks + tool-output contract and render text) |
 | `test/client-tests.mjs` | 402 | the sidebar panel bundle (fake React + fake `fetch`: grouping/collapse, the four dimensions across all three stages, topic assignment, batch selection, entry click → `openFile`, search timing and truncation, promote/tidy, failure states; plus the "apply must stay safe when better-sidebar is absent" regression and the **hostile-façade / unload-timing** group: reading an unexposed `inject` must not throw, a timer firing after the fiber is gone must not leak an exception into the host, and bounded polling stops at 40) |
 
 `test/plugin-tests.mjs` replaces the four `@deepseek-ai/*` packages with the stubs in `test/stubs/`

@@ -706,6 +706,8 @@ async function readAllowedBody(req, res) {
 export function createSearchRoute(opts = {}) {
   return {
     kind: 'exact',
+    // DSH >= 0.2.3 的路由准入：宿主要求会话凭据并做来源检查，不再只靠 handler 自查。
+    auth: 'required',
     path: MEMORY_SEARCH_PATH,
     async handler(req, res) {
       try {
@@ -769,11 +771,12 @@ export function registerSearchRoute(webServer, opts = {}, effect) {
  * **任何情况下都回 JSON**，客户端不必猜响应体是什么。
  *
  * @param {(input: {configRoot?: string, workspace?: string, dueWithin?: number}) => object} stateOf
- * @returns {{kind: 'exact', path: string, handler: (req, res) => Promise<void>}}
+ * @returns {{kind: 'exact', auth: 'required', path: string, handler: (req, res) => Promise<void>}}
  */
 export function createMemoryRoute(stateOf) {
   return {
     kind: 'exact',
+    auth: 'required',
     path: MEMORY_ROUTE_PATH,
     async handler(req, res) {
       try {
@@ -821,6 +824,7 @@ export function registerMemoryRoute(webServer, stateOf, effect) {
 export function createActionRoute(opts = {}) {
   return {
     kind: 'exact',
+    auth: 'required',
     path: MEMORY_ACTION_PATH,
     async handler(req, res) {
       /**

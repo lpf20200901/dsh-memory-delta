@@ -2,7 +2,7 @@
   "schema": "product-flow/v0",
   "project": "dsh-memory-delta",
   "root": "D:\\\\idea2023\\\\ai\\\\dsh-memory-delta",
-  "current": "v1.5.0",
+  "current": "v1.6.0",
   "stage": "release",
   "stages": [
     "propose",
@@ -89,7 +89,12 @@
       "version": "v1.5.0",
       "stage": "retro",
       "note": "05-复盘 已写（结论：继续）。数字取自 2026-12-21 09:00 快照；04-发布记录 / 05-复盘 为发版后补写（tag 不含）"
+    },
+    {
+      "version": "v1.6.0",
+      "stage": "release",
+      "note": "路由准入：三条 HTTP 路由加 auth:'required'，engines.dsh 与 peer 下限抬到 >=0.2.3（只设下限、不设上界）；1464 断言全绿"
     }
   ],
-  "updatedAt": "2026-12-21"
+  "updatedAt": "2026-12-28"
 }

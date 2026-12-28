@@ -89,6 +89,8 @@ AI 编码助手有两个反复出现的毛病：
 
 ## 安装（作为 DSH 插件）
 
+> **兼容性**：DSH >= 0.2.3（只设下限、不设上界）。0.2.3 起宿主对 HTTP 路由做准入（来源检查 + 会话凭据），本插件的搜索 / 状态 / 动作三条路由都声明 `auth: 'required'`；0.1.7–0.2.2 不再声明支持。
+
 ⚠️ 这段是**实机踩出来的**，两条弯路都别再走：
 
 ```text
@@ -254,7 +256,7 @@ mem journal add "流水一行"
 ## 开发
 
 ```bash
-npm test        # 1416 个断言，零依赖
+npm test        # 1464 个断言，零依赖
 ```
 
 | 套件 | 断言 | 覆盖 |
@@ -265,9 +267,9 @@ npm test        # 1416 个断言，零依赖
 | `test/search-tests.mjs` | 56 | 分词 / 按层加权 / 打分 / 片段选择（纯逻辑） |
 | `test/due-tests.mjs` | 93 | `verify_when` 解析（日期、相对说法、人话）与到期收集（纯逻辑） |
 | `test/session-format-tests.mjs` | 17 | **会话格式契约：拿内核自己的准入函数验我们写出去的来源**（现行形态过 v4 准入、退役的 `plugin` 包装仍被它拒、四种历史读回形态都认得出、全仓没有第二处手写 `kind` 字面量）。内核模块找不到时打印 SKIP 跳过 |
-| `test/peer-range-tests.mjs` | 26 | **peer 契约：声明的宿主范围必须覆盖我们声称支持的每个内核** —— 一律写成 `>=<最低支持版>` 的**开放上界**（逐条线写 `^0.x` 会让 0.3 整条线判"无解"，而内核 0.2.x 线遇到不匹配直接整行禁用）；语义只钉 `includePrerelease: true`（内核真预检就是这么调的），并钉 vendor 配对、版本边界、开放上界的代价（1.0 也会被收下）。没装 semver 时语义断言打印 SKIP；`DSH_REQUIRE_SEMVER=1` 时 SKIP 变失败（发版自检用） |
+| `test/peer-range-tests.mjs` | 30 | **peer 契约：声明的宿主范围必须覆盖我们声称支持的每个内核** —— 一律写成 `>=<最低支持版>` 的**开放上界**（逐条线写 `^0.x` 会让 0.3 整条线判"无解"，而内核 0.2.x 线遇到不匹配直接整行禁用）；语义只钉 `includePrerelease: true`（内核真预检就是这么调的），并钉 vendor 配对、版本边界、开放上界的代价（1.0 也会被收下）。没装 semver 时语义断言打印 SKIP；`DSH_REQUIRE_SEMVER=1` 时 SKIP 变失败（发版自检用） |
 | `test/hook-tests.mjs` | 66 | 插件接线（假 agent / decision）：差分注入、状态侧车落盘时机、蒸馏提醒、到期提醒 |
-| `test/plugin-tests.mjs` | 327 | 插件集成（桩 DSH 模块，真 apply + 两个工具 + 三条面板路由 + promote/rename/topic/batch 真的写库 + 400/500 错误码分类 + 白名单/来源校验 + 工具输出契约与 render 文本） |
+| `test/plugin-tests.mjs` | 328 | 插件集成（桩 DSH 模块，真 apply + 两个工具 + 三条面板路由（均声明 `auth: 'required'`）+ promote/rename/topic/batch 真的写库 + 400/500 错误码分类 + 白名单/来源校验 + 工具输出契约与 render 文本） |
 | `test/client-tests.mjs` | 402 | 侧边栏面板 bundle（假 React + 假 `fetch`：分组/折叠、四个维度覆盖三个阶段、归类、批量勾选、点条目调 openFile、检索时序与截断提示、提升/整理文件名、失败态；含"没装 better-sidebar 时 apply 必须安全跳过"的回归，以及**敌意门面/卸载时机**那组：读不到 `inject` 也不能抛、fiber 释放后 timer 不许把异常扔进宿主、有界轮询 40 次封顶）；「建议归档」默认收起 + 暂不归档 / 恢复 的交互断言 |
 
 `test/plugin-tests.mjs` 用 `test/stubs/` 下的桩模块替换 4 个 `@deepseek-ai/*` 包，

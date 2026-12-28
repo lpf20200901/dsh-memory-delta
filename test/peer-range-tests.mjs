@@ -17,6 +17,8 @@
  *   后来一度写成逐条线 `^0.1.7-rc.1 || ^0.2.0-rc.1`（防御性收窄，排除 0.1.6 及更早）；
  *   **2026-12-14 起改成开放上界 `>=0.1.7-rc.1`**：逐线 caret 把 0.3 整条线挡在外面，
  *   用户在升级管家面板里选 0.3 时会看到本插件"无解（内核不支持）"—— 那是误报，不是内核真拒载。
+ *   **2026-12-28 起改成 `>=0.2.3`**：三个路由都加了 DSH 的路由准入（`auth: 'required'`，
+ *   0.2.3 起有），所以放弃更早的宿主；仍只写下限、不写上限。
  *
  * ⚠️ 真正该记住的差别（两条内核线**失败语义不同**，见 docs/design.md）：
  *   · 0.1.7 线把 peer 范围当**建议**：不匹配只写一行 `[desktop] compatibility warning: …`（app-boot:323-332），**插件照常加载**；
@@ -25,7 +27,7 @@
  *   → 发版检查表里要留一条"内核抬 minor 先复核 peer 范围"。
  *
  * 两层检查：
- *   ① **静态**（永远跑、零依赖）：只写一个 `>=` 下界、不写 `<` 上界；下界必须带预发布子句；
+ *   ① **静态**（永远跑、零依赖）：只写一个 `>=` 下界、不写 `<` 上界；下界就是 `>=0.2.3`；
  *      不接受单条 `^0.x`（caret 跨不过 minor）。
  *   ② **语义**（装了 semver 才跑，否则 SKIP；`DSH_REQUIRE_SEMVER=1` 时 SKIP 变失败）：只钉
  *      `includePrerelease: true`（内核真预检就是这么调的），外加 vendor 配对、版本边界、
@@ -60,7 +62,7 @@ const section = (t) => console.log(`\n${t}`);
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
 /** 声称支持的内核版本 —— 开放上界后这里是"至少覆盖这些"，不是"只覆盖这些"。 */
-const SUPPORTED_HOSTS = ['0.1.7-rc.2', '0.2.0-rc.1', '0.2.0-rc.2', '0.3.0-rc.1'];
+const SUPPORTED_HOSTS = ['0.2.3', '0.2.4', '0.3.0-rc.1', '0.3.0-rc.4', '0.4.0-rc.1', '0.4.0'];
 
 /** 两个内核各自配套的 vendor 版本（问 npm 得到：0.1.7-rc.2 与 0.2.0-rc.2 都要 ~4.0.4 / ~3.18.4）。 */
 const VENDOR_HOSTS = [
@@ -93,9 +95,6 @@ section('静态护栏：peer 范围的写法');
     caretOnly.map(([n, r]) => `${n}@${r}`).join(', '),
   );
 
-  const noPrerelease = dshPeers.filter(([, range]) => !/-(?:rc|alpha|beta)\./.test(range));
-  check('带预发布子句', noPrerelease.length === 0, noPrerelease.map(([n, r]) => `${n}@${r}`).join(', '));
-
   // 开放上界：只写下界、不写上界（2026-12-14 定，见 docs/design.md）。
   // 旧写法是"逐条线 caret 并联"，它要求每条线都带自己的预发布比较器；改成开放上界后，
   // 护栏换成"只有一个 >= 下界、没有 < 上界"，否则内核抬 minor 时整行会被静默禁用。
@@ -103,6 +102,9 @@ section('静态护栏：peer 范围的写法');
   check('开放上界：不写 `<` 上界', withUpper.length === 0, withUpper.map(([n, r]) => `${n}@${r}`).join(', '));
   const noLower = dshPeers.filter(([, range]) => !/^>=/.test(range.trim()));
   check('只用一个 `>=` 下界（不并联、不用 caret）', noLower.length === 0, noLower.map(([n, r]) => `${n}@${r}`).join(', '));
+  const wrongLower = dshPeers.filter(([, range]) => range.trim() !== '>=0.2.3');
+  check('下限是 >=0.2.3（路由准入 auth:\'required\' 从 0.2.3 起）', wrongLower.length === 0, wrongLower.map(([n, r]) => `${n}@${r}`).join(', '));
+  check('engines.dsh 也是 >=0.2.3', pkg.engines?.dsh === '>=0.2.3', String(pkg.engines?.dsh));
 
   const mem = fs.readFileSync(path.join(root, 'bin', 'mem.mjs'), 'utf8');
   const v = /const VERSION = '([^']+)'/.exec(mem);
@@ -166,19 +168,19 @@ if (!semver) {
 
   const ourRange = dshPeers[0]?.[1] ?? '';
   const ok = (host, range = ourRange, includePrerelease = true) => semver.satisfies(host, range, { includePrerelease });
-  check('覆盖 0.1.7 正式版与 0.1.7-rc.2', ok('0.1.7') && ok('0.1.7-rc.2'));
-  check('覆盖 0.1.8 / 0.1.9（同一条 0.1.x 线）', ok('0.1.8') && ok('0.1.9'));
-  check('覆盖 0.2.0 正式版与 0.2.5（第二条线内）', ok('0.2.0') && ok('0.2.5'));
-  check('覆盖 0.3.0-rc.1（上界敞开：内核抬 minor 不再整行判无解）', ok('0.3.0-rc.1') === true);
-  check('排除更早的线：0.1.6 / 0.1.2-rc.1', ok('0.1.6') === false && ok('0.1.2-rc.1') === false);
+  check('覆盖 0.2.3 正式版与 0.2.4', ok('0.2.3') && ok('0.2.4'));
+  check('覆盖 0.3.0-rc.1 / 0.3.0-rc.4 / 0.4.0-rc.1（上界敞开）', ok('0.3.0-rc.1') && ok('0.3.0-rc.4') && ok('0.4.0-rc.1'));
+  check('覆盖 0.4.0 正式版', ok('0.4.0') === true);
+  check('排除更早的线：0.2.2-rc.5 / 0.1.7-rc.2 / 0.1.6', ok('0.2.2-rc.5') === false && ok('0.1.7-rc.2') === false && ok('0.1.6') === false);
   check('已知的代价：开放上界也会收下 1.0.0（真到 1.0 需人工复核）', ok('1.0.0') === true);
-  check('已知的缝：0.1.7 之前的预发布（0.1.7-alpha.1）不覆盖', ok('0.1.7-alpha.1') === false);
+  check('下限 0.2.3 的预发布不承诺（0.2.3-alpha.2 不满足）', ok('0.2.3-alpha.2') === false);
 
   // 被纠正的因果，钉在这里防复发：**真预检开了 includePrerelease**，所以旧范围其实能过
   // （说"官方版静默不加载 = peer 的锅"是错的 —— 那次是测错了）。
+  const oldHosts = ['0.1.7-rc.2', '0.2.0-rc.2', '0.2.2-rc.5'];
   check(
     '对照（真相）：`>=0.1.2-rc.1 <0.3.0` 在 includePrerelease=true 下三种宿主全**满足**（所以它不是那次不加载的原因）',
-    SUPPORTED_HOSTS.every((h) => semver.satisfies(h, '>=0.1.2-rc.1 <0.3.0', { includePrerelease: true }) === true),
+    oldHosts.every((h) => semver.satisfies(h, '>=0.1.2-rc.1 <0.3.0', { includePrerelease: true }) === true),
   );
   check(
     '对照：`^0.1.2-rc.1` 在 includePrerelease=false 下不满足 0.2.0-rc.2（tuple 规则，caret 跨不过 minor）',
@@ -186,7 +188,7 @@ if (!semver) {
   );
   check(
     '对照：`>=0.1.2-rc.1 <0.3.0` 在 includePrerelease=false 下三种宿主全不满足（换个没开预发布的检查器就会踩）',
-    SUPPORTED_HOSTS.every((h) => semver.satisfies(h, '>=0.1.2-rc.1 <0.3.0', { includePrerelease: false }) === false),
+    oldHosts.every((h) => semver.satisfies(h, '>=0.1.2-rc.1 <0.3.0', { includePrerelease: false }) === false),
   );
 }
 

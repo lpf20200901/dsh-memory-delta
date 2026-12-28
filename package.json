@@ -1,6 +1,6 @@
 {
   "name": "dsh-memory-delta",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Layered, auto-injected cross-session memory for AI coding agents: a DSH plugin plus a standalone zero-dependency CLI. Borrows the spec/change/archive discipline from OpenSpec (MIT), but pushes instead of pulls.",
   "repository": {
     "type": "git",
@@ -43,7 +43,7 @@
   },
   "engines": {
     "node": ">=20",
-    "dsh": ">=0.1.7-rc.1"
+    "dsh": ">=0.2.3"
   },
   "scripts": {
     "test": "node --check src/plugin.mjs && node --check src/panel.mjs && node --check client/client.js && node --check bin/mem.mjs && node test/run-tests.mjs && node test/planner-tests.mjs && node test/suggest-tests.mjs && node test/stats-tests.mjs && node test/search-tests.mjs && node test/due-tests.mjs && node test/session-format-tests.mjs && node test/peer-range-tests.mjs && node test/hook-tests.mjs && node --import ./test/stub-loader.mjs test/plugin-tests.mjs && node test/client-tests.mjs"
@@ -60,8 +60,8 @@
   "license": "MIT",
   "peerDependencies": {
     "@deepseek-ai/cordis": "^4.0.2",
-    "@deepseek-ai/dsh-llm": ">=0.1.7-rc.1",
-    "@deepseek-ai/dsh-tools": ">=0.1.7-rc.1",
+    "@deepseek-ai/dsh-llm": ">=0.2.3",
+    "@deepseek-ai/dsh-tools": ">=0.2.3",
     "@deepseek-ai/schemastery": "^3.18.2"
   },
   "peerDependenciesMeta": {
